@@ -1,0 +1,236 @@
+import React, { useEffect, useState } from "react";
+import { Pressable, Share, Text, View } from "react-native";
+import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSequence, withSpring } from "react-native-reanimated";
+import { useRouter } from "expo-router";
+import * as Haptics from "expo-haptics";
+import { formatDistanceToNowStrict } from "date-fns";
+import { Ionicons } from "@react-native-vector-icons/ionicons";
+
+import { api, Lfg, Post } from "@/src/api";
+import { useAuth } from "@/src/auth";
+import { CATEGORY_META } from "@/src/games";
+import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
+import { useToast } from "@/src/toast";
+import { PressableScale } from "@/src/components/PressableScale";
+import { TypewriterText } from "@/src/components/TypewriterText";
+import { MediaView } from "@/src/components/MediaView";
+import { Avatar, Button, Tag } from "@/src/components/ui";
+
+export const ago = (iso: string) => formatDistanceToNowStrict(new Date(iso), { addSuffix: false }).replace(/ (\w)\w*$/, "$1");
+
+function LikeButton({ post }: { post: Post }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const [liked, setLiked] = useState(post.liked);
+  const [count, setCount] = useState(post.like_count);
+  const s = useSharedValue(1);
+  const a = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
+  useEffect(() => {
+    setLiked(post.liked);
+    setCount(post.like_count);
+  }, [post.liked, post.like_count]);
+  const toggle = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    s.value = withSequence(withSpring(1.35, { damping: 6, stiffness: 400 }), withSpring(1));
+    const next = !liked;
+    setLiked(next);
+    setCount((c) => c + (next ? 1 : -1));
+    try {
+      const r = await api<{ liked: boolean; like_count: number }>(`/posts/${post.id}/like`, { method: "POST" });
+      setLiked(r.liked);
+      setCount(r.like_count);
+    } catch {
+      setLiked(!next);
+      setCount((c) => c + (next ? -1 : 1));
+    }
+  };
+  return (
+    <Pressable testID={`like-button-${post.id}`} onPress={toggle} style={styles.action} hitSlop={8}>
+      <Animated.View style={a}>
+        <Ionicons name={liked ? "heart" : "heart-outline"} size={20} color={liked ? colors.brandPrimary : colors.muted} />
+      </Animated.View>
+      <Text style={[styles.actionText, liked && { color: colors.brandPrimary }]} testID={`like-count-${post.id}`}>
+        {count}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function LfgBlock({ post, isAuthor }: { post: Post; isAuthor: boolean }) {
+  const styles = useStyles();
+  const toast = useToast();
+  const [lfg, setLfg] = useState<Lfg>(post.lfg!);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setLfg(post.lfg!), [post.lfg]);
+  const full = lfg.joined_count >= lfg.slots;
+  const join = async () => {
+    setBusy(true);
+    try {
+      const p = await api<Post>(`/posts/${post.id}/join`, { method: "POST" });
+      setLfg(p.lfg!);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      toast(p.lfg!.is_joined ? "You're in the squad. GLHF!" : "You left the squad", { type: "success" });
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={styles.lfg}>
+      <View style={styles.lfgTags}>
+        <Tag label={lfg.platform.toUpperCase()} icon="game-controller" />
+        {lfg.rank ? <Tag label={lfg.rank.toUpperCase()} icon="medal" /> : null}
+        <Tag label={lfg.mic ? "MIC ON" : "NO MIC"} icon={lfg.mic ? "mic" : "mic-off"} />
+      </View>
+      <View style={styles.lfgRow}>
+        <View>
+          <Text style={styles.slots} testID={`lfg-slots-${post.id}`}>
+            {lfg.joined_count}/{lfg.slots}
+          </Text>
+          <Text style={styles.slotsLabel}>SQUAD FILLED</Text>
+        </View>
+        {isAuthor ? (
+          <Tag label="YOUR SQUAD" icon="star" />
+        ) : (
+          <Button
+            testID={`lfg-join-button-${post.id}`}
+            small
+            label={lfg.is_joined ? "Leave" : full ? "Full" : "Join Squad"}
+            variant={lfg.is_joined ? "ghost" : "primary"}
+            disabled={!lfg.is_joined && full}
+            loading={busy}
+            onPress={join}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+type Props = { post: Post; index?: number; full?: boolean; variant?: "feed" | "thread" };
+
+export function PostCard({ post, index = 0, full = false, variant = "feed" }: Props) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const router = useRouter();
+  const { user } = useAuth();
+  const meta = CATEGORY_META[post.category] ?? CATEGORY_META.general;
+  const open = () => !full && router.push(`/post/${post.id}`);
+
+  if (variant === "thread") {
+    return (
+      <Animated.View entering={FadeInDown.delay(Math.min(index, 8) * 50).springify().damping(18)}>
+        <PressableScale testID={`thread-row-${post.id}`} scaleTo={0.98} onPress={open} style={styles.thread}>
+          <View style={styles.threadCount}>
+            <Text style={styles.threadNum}>{post.comment_count}</Text>
+            <Text style={styles.threadNumLabel}>REPLIES</Text>
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            {post.game ? <Text style={styles.game}>{post.game.toUpperCase()}</Text> : null}
+            <Text style={styles.threadTitle} numberOfLines={2}>
+              {post.title}
+            </Text>
+            <Text style={styles.meta}>
+              @{post.author.username} · {ago(post.created_at)} · {post.like_count} likes
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        </PressableScale>
+      </Animated.View>
+    );
+  }
+
+  return (
+    <Animated.View entering={full ? FadeInDown.springify() : FadeInDown.delay(Math.min(index, 6) * 70).springify().damping(18)}>
+      <PressableScale testID={`post-card-${post.id}`} scaleTo={full ? 1 : 0.985} onPress={open} style={[styles.card, full && styles.cardFull]}>
+        <View style={styles.head}>
+          <Pressable testID={`post-author-${post.id}`} onPress={() => router.push(`/user/${post.author.id}`)} style={styles.authorRow} hitSlop={6}>
+            <Avatar name={post.author.username} color={post.author.avatar_color} size={36} />
+            <View>
+              <Text style={styles.username}>@{post.author.username}</Text>
+              <Text style={styles.meta}>
+                {ago(post.created_at)} ago{post.game ? ` · ${post.game}` : ""}
+              </Text>
+            </View>
+          </Pressable>
+          <Tag label={meta.label} icon={meta.icon} />
+        </View>
+        {post.title ? (
+          <Text style={[styles.title, full && { fontSize: 26, lineHeight: 30 }]} testID={`post-title-${post.id}`}>
+            {post.title}
+          </Text>
+        ) : null}
+        {post.body ? (
+          <TypewriterText
+            id={`${post.id}${full ? "-full" : ""}`}
+            text={post.body}
+            style={styles.body}
+            numberOfLines={full ? undefined : 5}
+            delay={full ? 200 : Math.min(index, 6) * 70}
+            testID={`post-body-${post.id}`}
+          />
+        ) : null}
+        <MediaView post={post} />
+        {post.lfg ? <LfgBlock post={post} isAuthor={post.author.id === user?.id} /> : null}
+        <View style={styles.actions}>
+          <LikeButton post={post} />
+          <View style={styles.action} testID={`comment-count-${post.id}`}>
+            <Ionicons name="chatbubble-outline" size={19} color={colors.muted} />
+            <Text style={styles.actionText}>{post.comment_count}</Text>
+          </View>
+          <Pressable
+            testID={`share-button-${post.id}`}
+            style={styles.action}
+            hitSlop={8}
+            onPress={() => Share.share({ message: `${post.title || post.body.slice(0, 80)} — via LobbyLink @${post.author.username}` }).catch(() => {})}
+          >
+            <Ionicons name="share-social-outline" size={19} color={colors.muted} />
+          </Pressable>
+        </View>
+      </PressableScale>
+    </Animated.View>
+  );
+}
+
+const useStyles = makeStyles((c) => ({
+  card: {
+    backgroundColor: c.surfaceSecondary,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: c.border,
+    padding: spacing.lg,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  cardFull: { marginHorizontal: 0, borderRadius: 0, borderWidth: 0, borderBottomWidth: 1, backgroundColor: c.surface },
+  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+  authorRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, flexShrink: 1 },
+  username: { fontFamily: fonts.bodySemi, color: c.onSurface, fontSize: 14 },
+  meta: { fontFamily: fonts.body, color: c.muted, fontSize: 12 },
+  title: { fontFamily: fonts.display, fontSize: 21, lineHeight: 25, color: c.onSurface, marginTop: spacing.md },
+  body: { fontFamily: fonts.body, fontSize: 15, lineHeight: 23, color: c.onSurfaceSecondary, marginTop: spacing.sm },
+  actions: { flexDirection: "row", alignItems: "center", gap: spacing.xl, marginTop: spacing.md },
+  action: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36 },
+  actionText: { fontFamily: fonts.displaySemi, fontSize: 16, color: c.muted },
+  lfg: { marginTop: spacing.md, padding: spacing.md, borderRadius: radius.md, backgroundColor: c.surfaceTertiary, gap: spacing.md },
+  lfgTags: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  lfgRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  slots: { fontFamily: fonts.display, fontSize: 28, lineHeight: 30, color: c.brandPrimary },
+  slotsLabel: { fontFamily: fonts.display, fontSize: 11, letterSpacing: 1.5, color: c.muted },
+  thread: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: c.divider,
+    backgroundColor: c.surface,
+  },
+  threadCount: { width: 56, alignItems: "center", paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: c.brandSecondary },
+  threadNum: { fontFamily: fonts.display, fontSize: 24, lineHeight: 26, color: c.brandPrimary },
+  threadNumLabel: { fontFamily: fonts.display, fontSize: 9, letterSpacing: 1, color: c.onBrandSecondary },
+  threadTitle: { fontFamily: fonts.display, fontSize: 18, lineHeight: 21, color: c.onSurface },
+  game: { fontFamily: fonts.display, fontSize: 11, letterSpacing: 1.5, color: c.brandPrimary },
+}));

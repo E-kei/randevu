@@ -1,0 +1,47 @@
+{
+  "summary": "First full run of LobbyLink. Backend: 20/20 pytest pass (auth, posts CRUD/filters/validation, like toggle, comments, LFG join/leave/full/leader, follow toggle, PUT /users/me -> foryou, upload + file download w/ token, RSS news/esports). Frontend (390x844 web preview): login error, register with game chips, feed Newest/For You toggle, like/unlike, post detail + comment, compose general post, forum thread, clip via YouTube link (thumbnail renders), Arena esports/news headlines (16 each), LFG create (slots stepper) + join/leave by another user (1/2 -> 2/2 -> 1/2), follow/unfollow (followers count updates), edit profile bio/games/platforms, logout, delete post via double-tap - ALL WORKING. One real UX bug: toast overlays the header and swallows taps on the header 'Post'/back buttons for 2.6s. No deprecated Expo packages detected (uses expo-video, expo-image-picker). No SafeAreaView/keyboard issues detected (KeyboardAwareScrollView from react-native-keyboard-controller used).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/posts/{id}/join", "issue": "Slot check then $addToSet is not atomic; concurrent joins can exceed slots. Use conditional update e.g. {'id':..., '$expr': {'$lt': [{'$size':'$lfg.joined'}, '$lfg.slots']}}."},
+      {"endpoint": "GET /api/files/{path}", "issue": "_file_cache is an unbounded in-process dict (each entry <8MB but no count/LRU limit) -> memory growth risk. server.py:485"},
+      {"endpoint": "DELETE /api/posts/{id}", "issue": "Deletes post+comments but leaves db.files record/object for media_path orphaned."},
+      {"endpoint": "POST /api/posts", "issue": "video_url not validated (any string accepted, e.g. 'abc'); should validate YouTube/Twitch URL format."},
+      {"endpoint": "GET /api/external-news", "issue": "If all feeds fail, empty result isn't cached so each request waits up to 12s again; consider short negative cache."},
+      {"endpoint": "comments", "issue": "No endpoint to delete a comment (owner/admin moderation gap)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Toast (src/toast.tsx:33,59)", "issue": "Toast is absolutely positioned at top (insets.top+8, full width 358x46) and its inner view captures pointer events, so it covers StackHeader right button. Verified: after 'Forum threads need a title' error, document.elementFromPoint at compose-submit-button returns toast-message -> tapping Post does nothing for 2.6s (5s with action). Same overlap over header-back/profile-back buttons after 'Profile updated' / 'You're in the squad' toasts.", "testID": "toast-message / compose-submit-button", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Open deleted/nonexistent post", "issue": "React Query default retry (3x w/ backoff) on 404 -> /post/{id} shows loader ~7s before post-error. Set retry to skip 4xx in src/query-client.ts.", "affected_testIDs": ["post-error"]}
+    ],
+    "design_issues": [
+      {"screen": "Compose", "issues": ["Category chip row scrolls horizontally; when opened from lfg-create-fab / arena-post-fab the selected chip (LFG/News) is off-screen so user can't see which category is selected - scroll selected chip into view.", "No client-side validation (needsTitle computed at compose.tsx:52 but unused in submit) - relies on server 400 + toast."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_lobbylink_api.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "HIGH: Fix toast overlapping header buttons - move toast to bottom (above tab bar) or below header, and/or set pointerEvents='none' on toast when it has no action (src/toast.tsx).",
+    "Make LFG join atomic with a conditional update on slots.",
+    "Disable react-query retries for 4xx errors (src/query-client.ts).",
+    "Bound/LRU the _file_cache in server.py; validate video_url host (youtube/twitch).",
+    "Scroll selected category chip into view in compose; optionally validate title client-side.",
+    "Optional: comment delete endpoint; clean up media files on post delete."
+  ],
+  "critical_code_review_comments": [
+    "server.py create_user uses Python hash(username) for avatar color - randomized per process (PYTHONHASHSEED) so non-deterministic; harmless since stored, but use a stable hash.",
+    "For You with no follows and no games falls back to all posts (no empty state) - acceptable but note feed-empty never shows for brand-new users.",
+    "Frontend env key is EXPO_PUBLIC_BACKEND_URL (not EXPO_BACKEND_URL); test file reads either."
+  ],
+  "updated_files": ["/app/backend/tests/test_lobbylink_api.py (new)"],
+  "success_rate": {"backend": "100% (20/20)", "frontend": "~95% (all requested flows pass; toast overlay blocks header taps temporarily)"},
+  "seed_data_creation": "Created TEST_ users via register (TEST_<hex>, TEST_ui*, TEST_j*, TEST_k* with test_*@example.com) - remain in DB since there is no user-delete endpoint. All TEST_ posts deleted by id. A UI test comment on seed post 'Just hit Immortal...' and a TEST_k->NeonViper follow were removed directly in Mongo by id (comment_count restored). Seed data otherwise unchanged.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: export EXPO_PUBLIC_BACKEND_URL=$(grep EXPO_PUBLIC_BACKEND_URL /app/frontend/.env | cut -d= -f2) && pytest /app/backend/tests/test_lobbylink_api.py. On web, stack screens keep previous screens mounted, so testIDs like lfg-slots-{id}/profile-follow-button can appear twice - scope locators to lfg-list/home-feed or use .last. Tabs: tab-home/tab-forum/tab-clips/tab-arena. Arena toggles: arena-toggle-esports/news.",
+  "rca_of_issue": "Toast overlay: ToastProvider renders wrap (pointerEvents box-none) at top: insets.top+spacing.sm, but child toast card is touchable/receives events and spans header height (y 8-54) overlapping StackHeader right button (y 8-44). Repro: Forum -> New thread -> type body only -> Post -> immediately fill title -> Post: no navigation; works after waiting ~3s."
+}

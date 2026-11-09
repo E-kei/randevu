@@ -1,0 +1,174 @@
+import React, { useState } from "react";
+import { ActivityIndicator, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Haptics from "expo-haptics";
+import { Ionicons } from "@react-native-vector-icons/ionicons";
+
+import { api, User } from "@/src/api";
+import { useAuth } from "@/src/auth";
+import { fonts, images, makeStyles, radius, spacing, useTheme } from "@/src/theme";
+import { useToast } from "@/src/toast";
+import { FeedList } from "@/src/components/FeedList";
+import { PressableScale } from "@/src/components/PressableScale";
+import { Avatar, Button, Segmented, Tag } from "@/src/components/ui";
+import { TypewriterText } from "@/src/components/TypewriterText";
+
+export default function Profile() {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const { user: me, logout } = useAuth();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [tab, setTab] = useState("all");
+  const [busy, setBusy] = useState(false);
+  const q = useQuery({ queryKey: ["user", id], queryFn: () => api<User>(`/users/${id}`) });
+  const isMe = me?.id === id;
+
+  const follow = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ following: boolean; followers: number }>(`/users/${id}/follow`, { method: "POST" });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      qc.setQueryData<User>(["user", id], (u) => (u ? { ...u, is_following: r.following, followers: r.followers } : u));
+      qc.invalidateQueries({ queryKey: ["posts", { sort: "foryou" }] });
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const u = q.data;
+  const params: Record<string, string> = { author_id: id, ...(tab === "all" ? {} : { category: tab }) };
+
+  const header = u ? (
+    <View>
+      <View style={[styles.banner, { paddingTop: insets.top }]}>
+        <Image source={{ uri: images.esportsHero }} style={styles.fill} contentFit="cover" transition={400} />
+        <LinearGradient colors={[colors.scrimClear, colors.surface]} style={styles.fill} />
+        <PressableScale testID="profile-back-button" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} style={[styles.back, { top: insets.top + spacing.xs }]}>
+          <Ionicons name="chevron-back" size={22} color={colors.onSurface} />
+        </PressableScale>
+      </View>
+      <View style={styles.info}>
+        <Animated.View entering={ZoomIn.springify()} style={styles.avatarRing}>
+          <Avatar name={u.username} color={u.avatar_color} size={84} />
+        </Animated.View>
+        <Animated.View entering={FadeInDown.delay(100)} style={styles.nameRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name} testID="profile-username">
+              @{u.username}
+            </Text>
+            {u.role === "admin" ? <Tag label="ADMIN" icon="shield-checkmark" /> : null}
+          </View>
+          {isMe ? (
+            <View style={{ flexDirection: "row", gap: spacing.sm }}>
+              <Button testID="profile-edit-button" small variant="ghost" label="Edit" icon="create-outline" onPress={() => router.push("/edit-profile")} />
+              <Button
+                testID="profile-logout-button"
+                small
+                variant="ghost"
+                label=""
+                icon="log-out-outline"
+                onPress={async () => {
+                  await logout();
+                  router.replace("/login");
+                }}
+              />
+            </View>
+          ) : (
+            <Button testID="profile-follow-button" small variant={u.is_following ? "ghost" : "primary"} label={u.is_following ? "Following" : "Follow"} loading={busy} onPress={follow} />
+          )}
+        </Animated.View>
+        {u.bio ? <TypewriterText id={`bio-${u.id}`} text={u.bio} style={styles.bio} /> : null}
+        <Animated.View entering={FadeInDown.delay(200)} style={styles.stats}>
+          {[
+            ["POSTS", u.posts],
+            ["FOLLOWERS", u.followers],
+            ["FOLLOWING", u.following],
+          ].map(([l, v]) => (
+            <View key={l as string} style={styles.stat}>
+              <Text style={styles.statNum} testID={`profile-stat-${(l as string).toLowerCase()}`}>
+                {v}
+              </Text>
+              <Text style={styles.statLabel}>{l}</Text>
+            </View>
+          ))}
+        </Animated.View>
+        {u.games.length > 0 && (
+          <View style={styles.games}>
+            {u.games.map((g) => (
+              <Tag key={g} label={g.toUpperCase()} icon="game-controller" />
+            ))}
+          </View>
+        )}
+        <View style={{ marginTop: spacing.lg, marginBottom: spacing.md }}>
+          <Segmented
+            testID="profile-tabs"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { key: "all", label: "Posts" },
+              { key: "highlight", label: "Clips" },
+              { key: "lfg", label: "LFG" },
+            ]}
+          />
+        </View>
+      </View>
+    </View>
+  ) : undefined;
+
+  if (q.isLoading) {
+    return (
+      <View style={[styles.root, { alignItems: "center", justifyContent: "center" }]}>
+        <ActivityIndicator color={colors.brandPrimary} />
+      </View>
+    );
+  }
+  if (!u) {
+    return (
+      <View style={[styles.root, { alignItems: "center", justifyContent: "center", gap: spacing.md }]}>
+        <Text style={styles.bio}>Player not found</Text>
+        <Button testID="profile-go-home" label="Go home" variant="ghost" onPress={() => router.replace("/")} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      <FeedList
+        key={tab}
+        testID="profile-feed"
+        params={params}
+        header={header}
+        bottomPad={insets.bottom + spacing.xl}
+        empty={{ icon: "albums", title: "Nothing here yet", text: isMe ? "Your posts will show up here. Drop your first one." : "This player hasn't posted here yet." }}
+      />
+    </View>
+  );
+}
+
+const useStyles = makeStyles((c) => ({
+  root: { flex: 1, backgroundColor: c.surface },
+  banner: { height: 180 },
+  fill: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+  back: { position: "absolute", left: spacing.sm, width: 44, height: 44, borderRadius: 22, backgroundColor: c.overlay, alignItems: "center", justifyContent: "center" },
+  info: { paddingHorizontal: spacing.lg, marginTop: -48 },
+  avatarRing: { width: 94, height: 94, borderRadius: 47, borderWidth: 3, borderColor: c.surface, backgroundColor: c.surface, alignItems: "center", justifyContent: "center" },
+  nameRow: { flexDirection: "row", alignItems: "center", marginTop: spacing.md, gap: spacing.sm },
+  name: { fontFamily: fonts.display, fontSize: 28, color: c.onSurface, marginBottom: 4 },
+  bio: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: c.onSurfaceSecondary, marginTop: spacing.sm },
+  stats: { flexDirection: "row", marginTop: spacing.lg, borderRadius: radius.lg, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, paddingVertical: spacing.md },
+  stat: { flex: 1, alignItems: "center" },
+  statNum: { fontFamily: fonts.display, fontSize: 26, color: c.brandPrimary, lineHeight: 28 },
+  statLabel: { fontFamily: fonts.display, fontSize: 11, letterSpacing: 1.5, color: c.muted },
+  games: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md },
+}));

@@ -1,0 +1,173 @@
+{
+  "app_name": "GamerConnect",
+  "personality": "7 Dark-First Utility DARK",
+  "personality_one_liner": "A tactical, performance-oriented social command center for gamers, illuminated by stark neon accents and aggressive typography, prioritizing instant community connection.",
+  "color": {
+    "surface": "#0A0B0F",
+    "onSurface": "#F3F4F6",
+    "surfaceSecondary": "#15171E",
+    "onSurfaceSecondary": "#E5E7EB",
+    "surfaceTertiary": "#20232D",
+    "onSurfaceTertiary": "#D1D5DB",
+    "surfaceInverse": "#F3F4F6",
+    "onSurfaceInverse": "#0A0B0F",
+    "brand": "#D4FF00",
+    "onBrand": "#000000",
+    "brandPrimary": "#D4FF00",
+    "onBrandPrimary": "#000000",
+    "brandSecondary": "#1A2000",
+    "onBrandSecondary": "#D4FF00",
+    "brandTertiary": "#263000",
+    "onBrandTertiary": "#D4FF00",
+    "success": "#00E676",
+    "onSuccess": "#000000",
+    "warning": "#FFEA00",
+    "onWarning": "#000000",
+    "error": "#FF3D00",
+    "onError": "#000000",
+    "info": "#9CA3AF",
+    "onInfo": "#000000",
+    "border": "#242733",
+    "borderStrong": "#3B4054",
+    "divider": "#1A1C25",
+    "muted": "#9CA3AF"
+  },
+  "typography": {
+    "displayFontFamily": "Rajdhani",
+    "textFontFamily": "IBM Plex Sans",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Handle spacing strictly. Use md/lg for tactical spacing. Never crowd tactical components. Avoid extra spaces where not required.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 4,
+    "md": 8,
+    "lg": 12,
+    "pill": 999
+  },
+  "shadow_tier": 0,
+  "navigation": "bottom_tabs",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": "false",
+    "do's": ["Use only on floating action buttons (FAB) or critical sticky top navs if needed to maintain tactical clarity."],
+    "dont's": ["Do not use heavily. Dark-First Utility relies on tonal blocks, dividers, and immediate hierarchy instead of glass and blur."]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "HomeFeed",
+      "purpose": "Primary social consumption feed combining newest posts, forum highlights, and personalized content.",
+      "states": {
+        "loading": "Dark skeleton cards with neon sweeping gradient.",
+        "empty": "Neon line-art illustration of a controller with 'No new posts' and a CTA to find friends.",
+        "error": "Hard red error text block with a tactical 'Retry Connection' button."
+      },
+      "layout": "Sticky top segmented control for 'Newest / For You'. The feed uses stacked modules. Each post is a card mapped to 'surfaceSecondary' with sharp 1pt borders. Content hierarchy uses 'user -> content -> actions'. Action bars have instant, high-contrast haptic buttons."
+    },
+    {
+      "name": "Forums",
+      "purpose": "Threaded discussions for games, strategies, and general chatter.",
+      "states": {
+        "loading": "Skeleton list view.",
+        "empty": "Illustration of an empty chat room with 'Start a conversation' CTA.",
+        "error": "Error text with 'Reload Threads' button."
+      },
+      "layout": "Dense list of threads. Strong numeric hierarchy for reply counts using display font (Rajdhani). Divider-separated list rows. Sticky 'Create Thread' CTA at the bottom right (FAB)."
+    },
+    {
+      "name": "LookingForGamer (LFG)",
+      "purpose": "Matchmaking and finding squad members.",
+      "states": {
+        "loading": "Pulsing player avatar skeletons.",
+        "empty": "Radar illustration with 'No gamers found matching your filters.'",
+        "error": "Connection error state with tactical retry button."
+      },
+      "layout": "Tinder-inspired card stack or dense grid for available players. Persistent party context at the top of the UI. Focus on large game cover images, user rank badges, and a bold 'Invite / Join' CTA. Clear separation between platform, rank, and available slots using small 'brandTertiary' chips."
+    },
+    {
+      "name": "VideoHighlights",
+      "purpose": "Feed dedicated strictly to short gaming clips and highlights.",
+      "states": {
+        "loading": "Dark placeholders with play icon silhouettes.",
+        "empty": "Camera icon illustration with 'Upload your first clutch moment.'",
+        "error": "Failed to load media state with retry."
+      },
+      "layout": "Full-width edge-to-edge media containers (similar to TikTok/Reels) or large distinct cards with auto-playing video. Muted overlay for user details. Gradient-to-dark scrim over media to preserve text readability."
+    },
+    {
+      "name": "Esports",
+      "purpose": "Esports news, team updates, and tournament info.",
+      "states": {
+        "loading": "Skeleton brackets or news blocks.",
+        "empty": "Trophy icon with 'No active tournaments today.'",
+        "error": "Error block with retry action."
+      },
+      "layout": "Heavy use of imagery (tournaments, team logos). Magazine-like structured blocks but with tactical dark styling. Large headlines in Rajdhani. Use of horizontal scroll for upcoming matches and vertical list for news."
+    },
+    {
+      "name": "Profile",
+      "purpose": "User identity, follow stats, and personal posts.",
+      "states": {
+        "loading": "Skeleton profile layout.",
+        "empty": "No posts yet indication.",
+        "error": "Failed to load user data."
+      },
+      "layout": "Hero banner with real background image (gradient scrimmed). Avatar overlapping the banner. Strong metric counts (Followers, Following) using condensed font. Tabs below for Posts, Highlights, LFG."
+    }
+  ],
+  "images": {
+    "esports_tournament_hero": {
+      "url": "https://images.unsplash.com/photo-1633545495735-25df17fb9f31?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjd8MHwxfHNlYXJjaHwyfHxlc3BvcnRzJTIwdG91cm5hbWVudCUyMHN0YWRpdW18ZW58MHx8fHwxNzk0MjM4OTkwfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Esports tournament stadium with computers"
+    },
+    "esports_news_card": {
+      "url": "https://images.unsplash.com/photo-1504450758481-7338eba7524a?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjd8MHwxfHNlYXJjaHwxfHxlc3BvcnRzJTIwdG91cm5hbWVudCUyMHN0YWRpdW18ZW58MHx8fHwxNzk0MjM4OTkwfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Tournament arena packed with audience"
+    },
+    "neon_gaming_background": {
+      "url": "https://images.unsplash.com/photo-1715279240000-9a50953e327d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDR8MHwxfHNlYXJjaHwyfHxuZW9uJTIwZ2FtaW5nJTIwc2V0dXB8ZW58MHx8fHwxNzk0MjM4OTkwfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Neon gaming setup in dark room"
+    },
+    "video_game_cover_1": {
+      "url": "https://images.unsplash.com/photo-1698064534597-e039edaa0717?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTZ8MHwxfHNlYXJjaHwzfHx2aWRlbyUyMGdhbWUlMjBjb3ZlcnxlbnwwfHx8fDE3OTQyMzg5OTB8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Retro video game console with neon lights"
+    }
+  },
+  "instructions_to_main_agent": [
+    "CRITICAL: The user requested 'Smooth transitions, and everything is animated. Even the words load in at the same pace of an average reader to keep people inclined to read.' You MUST build a custom 'TypewriterText' component using react-native-reanimated that staggers letter/word visibility, and use it for primary post body text or critical onboarding/empty state texts.",
+    "Follow 'Dark-First Utility DARK' strictly. The app is purely dark mode. No light mode support. Use neon accents (Brand #D4FF00) for active states, primary buttons, and critical highlights.",
+    "Ensure the Home feed has a sticky top Segmented Control (or custom tabs) allowing the user to toggle between 'Newest' and 'For You'.",
+    "On 'Looking For Gamer' section, group context should be persistently visible. Use a single obvious 'Join/Invite' action per card. Information density should be high but clean (platform, rank, slots shown via chips).",
+    "Blue is completely banned in the palette (including indigo, navy, violet). The neon accent is Neon Lime. Use it sparingly as a tactical spotlight.",
+    "Every background image on cards/banners MUST have a top-to-bottom vertical gradient scrim (transparent -> surfaceInverse) to guarantee text legibility.",
+    "Wire haptic feedback on all major interactions (Feed toggle, Like button, Join Party button).",
+    "Forums and Esports sections should heavily leverage the display font (Rajdhani) for bold numeric counts, scores, and headlines.",
+    "Ensure zero-tolerance on generic placeholder images. Use the Unsplash URLs provided in this document."
+  ]
+}

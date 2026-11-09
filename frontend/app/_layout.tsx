@@ -1,0 +1,64 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useFonts } from "expo-font";
+import { ActivityIndicator, LogBox, StyleSheet, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardProvider } from "react-native-keyboard-controller";
+
+import { ErrorBoundary } from "@/src/components/error-boundary";
+import { queryClient } from "@/src/query-client";
+import { AuthProvider } from "@/src/auth";
+import { ToastProvider } from "@/src/toast";
+import { useTheme } from "@/src/theme";
+
+// Disable logbox errors etc so that users can see the app
+// and agent works as expected.
+LogBox.ignoreAllLogs(true);
+
+export default function RootLayout() {
+  const { colors } = useTheme();
+  const [loaded] = useFonts({
+    "Rajdhani-Bold": require("../assets/fonts/Rajdhani-Bold.ttf"),
+    "Rajdhani-SemiBold": require("../assets/fonts/Rajdhani-SemiBold.ttf"),
+    "IBMPlexSans-Regular": require("../assets/fonts/IBMPlexSans-Regular.ttf"),
+    "IBMPlexSans-Medium": require("../assets/fonts/IBMPlexSans-Medium.ttf"),
+    "IBMPlexSans-SemiBold": require("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
+  });
+
+  // One app level ErrorBoundary; a render crash shows a reload screen
+  // instead of a blank app. GestureHandlerRootView must wrap the whole tree
+  // or any gesture/swipe/drawer screen crashes in Expo Go.
+  return (
+    <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.surface }]}>
+      <StatusBar style="light" />
+      <ErrorBoundary>
+        <QueryClientProvider client={queryClient}>
+          <KeyboardProvider>
+            <AuthProvider>
+              <ToastProvider>
+                {loaded ? (
+                  <Stack screenOptions={{ headerShown: false, animation: "slide_from_right", contentStyle: { backgroundColor: colors.surface } }}>
+                    <Stack.Screen name="index" options={{ animation: "fade" }} />
+                    <Stack.Screen name="login" options={{ animation: "fade" }} />
+                    <Stack.Screen name="(tabs)" options={{ animation: "fade" }} />
+                    <Stack.Screen name="compose" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
+                  </Stack>
+                ) : (
+                  <View style={[styles.root, styles.center]}>
+                    <ActivityIndicator color={colors.brandPrimary} />
+                  </View>
+                )}
+              </ToastProvider>
+            </AuthProvider>
+          </KeyboardProvider>
+        </QueryClientProvider>
+      </ErrorBoundary>
+    </GestureHandlerRootView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  center: { alignItems: "center", justifyContent: "center" },
+});
