@@ -15,10 +15,11 @@ import { PressableScale } from "@/src/components/PressableScale";
 import { TypewriterText } from "@/src/components/TypewriterText";
 import { MediaView } from "@/src/components/MediaView";
 import { Avatar, Button, Tag } from "@/src/components/ui";
+import { useIsVisible } from "@/src/visibility";
 
 export const ago = (iso: string) => formatDistanceToNowStrict(new Date(iso), { addSuffix: false }).replace(/ (\w)\w*$/, "$1");
 
-function LikeButton({ post }: { post: Post }) {
+export function LikeButton({ post, vertical }: { post: Post; vertical?: boolean }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const [liked, setLiked] = useState(post.liked);
@@ -45,9 +46,9 @@ function LikeButton({ post }: { post: Post }) {
     }
   };
   return (
-    <Pressable testID={`like-button-${post.id}`} onPress={toggle} style={styles.action} hitSlop={8}>
+    <Pressable testID={`like-button-${post.id}`} onPress={toggle} style={[styles.action, vertical && styles.actionVertical]} hitSlop={8}>
       <Animated.View style={a}>
-        <Ionicons name={liked ? "heart" : "heart-outline"} size={20} color={liked ? colors.brandPrimary : colors.muted} />
+        <Ionicons name={liked ? "heart" : "heart-outline"} size={vertical ? 30 : 20} color={liked ? colors.brandPrimary : vertical ? colors.onSurface : colors.muted} />
       </Animated.View>
       <Text style={[styles.actionText, liked && { color: colors.brandPrimary }]} testID={`like-count-${post.id}`}>
         {count}
@@ -59,6 +60,7 @@ function LikeButton({ post }: { post: Post }) {
 export function LfgBlock({ post, isAuthor }: { post: Post; isAuthor: boolean }) {
   const styles = useStyles();
   const toast = useToast();
+  const router = useRouter();
   const [lfg, setLfg] = useState<Lfg>(post.lfg!);
   const [busy, setBusy] = useState(false);
   useEffect(() => setLfg(post.lfg!), [post.lfg]);
@@ -104,6 +106,39 @@ export function LfgBlock({ post, isAuthor }: { post: Post; isAuthor: boolean }) 
           />
         )}
       </View>
+      {(isAuthor || lfg.is_joined) && (
+        <Button testID={`lfg-chat-button-${post.id}`} small variant="secondary" icon="chatbubbles" label="Squad chat" onPress={() => router.push(`/squad/${post.id}`)} />
+      )}
+    </View>
+  );
+}
+
+function SolvedButton({ post }: { post: Post }) {
+  const toast = useToast();
+  const [solved, setSolved] = useState(post.solved);
+  const [busy, setBusy] = useState(false);
+  return (
+    <View style={{ marginTop: spacing.md }}>
+      <Button
+        testID={`help-solve-button-${post.id}`}
+        small
+        variant={solved ? "ghost" : "secondary"}
+        icon={solved ? "refresh" : "checkmark-circle"}
+        label={solved ? "Mark unsolved" : "Mark solved"}
+        loading={busy}
+        onPress={async () => {
+          setBusy(true);
+          try {
+            const p = await api<Post>(`/posts/${post.id}/solve`, { method: "POST" });
+            setSolved(p.solved);
+            toast(p.solved ? "Marked as solved. Glad you got unstuck!" : "Reopened for answers", { type: "success" });
+          } catch (e: any) {
+            toast(e.message, { type: "error" });
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
     </View>
   );
 }
@@ -116,7 +151,9 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
   const router = useRouter();
   const { user } = useAuth();
   const meta = CATEGORY_META[post.category] ?? CATEGORY_META.general;
+  const visible = useIsVisible(post.id);
   const open = () => !full && router.push(`/post/${post.id}`);
+  const openGame = () => router.push({ pathname: "/game/[name]", params: { name: post.game } });
 
   if (variant === "thread") {
     return (
@@ -150,11 +187,19 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
             <View>
               <Text style={styles.username}>@{post.author.username}</Text>
               <Text style={styles.meta}>
-                {ago(post.created_at)} ago{post.game ? ` · ${post.game}` : ""}
+                {ago(post.created_at)} ago
+                {post.game ? (
+                  <Text style={styles.gameLink} onPress={openGame} testID={`post-game-link-${post.id}`}>
+                    {` · ${post.game}`}
+                  </Text>
+                ) : null}
               </Text>
             </View>
           </Pressable>
-          <Tag label={meta.label} icon={meta.icon} />
+          <View style={styles.tags}>
+            {post.category === "help" && post.solved ? <Tag label="SOLVED" icon="checkmark-circle" /> : null}
+            <Tag label={post.category === "help" ? (post.help_type === "guide" ? "GUIDE" : "STUCK") : meta.label} icon={post.category === "help" && post.help_type === "guide" ? "school" : meta.icon} />
+          </View>
         </View>
         {post.title ? (
           <Text style={[styles.title, full && { fontSize: 26, lineHeight: 30 }]} testID={`post-title-${post.id}`}>
@@ -167,12 +212,14 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
             text={post.body}
             style={styles.body}
             numberOfLines={full ? undefined : 5}
+            active={visible}
             delay={full ? 200 : Math.min(index, 6) * 70}
             testID={`post-body-${post.id}`}
           />
         ) : null}
         <MediaView post={post} />
         {post.lfg ? <LfgBlock post={post} isAuthor={post.author.id === user?.id} /> : null}
+        {full && post.category === "help" && post.author.id === user?.id ? <SolvedButton post={post} /> : null}
         <View style={styles.actions}>
           <LikeButton post={post} />
           <View style={styles.action} testID={`comment-count-${post.id}`}>
@@ -212,6 +259,9 @@ const useStyles = makeStyles((c) => ({
   body: { fontFamily: fonts.body, fontSize: 15, lineHeight: 23, color: c.onSurfaceSecondary, marginTop: spacing.sm },
   actions: { flexDirection: "row", alignItems: "center", gap: spacing.xl, marginTop: spacing.md },
   action: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36 },
+  actionVertical: { flexDirection: "column", gap: 2, minHeight: 56 },
+  tags: { flexDirection: "row", gap: spacing.xs, flexShrink: 0 },
+  gameLink: { color: c.brandPrimary, fontFamily: fonts.bodyMedium },
   actionText: { fontFamily: fonts.displaySemi, fontSize: 16, color: c.muted },
   lfg: { marginTop: spacing.md, padding: spacing.md, borderRadius: radius.md, backgroundColor: c.surfaceTertiary, gap: spacing.md },
   lfgTags: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },

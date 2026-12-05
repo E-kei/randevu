@@ -27,3 +27,14 @@ Build a mobile app: a gaming based app that focuses on community building. Socia
 - P1: Direct messages between squad members; notifications inbox; comment deletion
 - P1: Video thumbnails/auto-play for uploaded clips; image compression before upload
 - P2: Report/moderation tools for admin; search users/posts; game pages; esports match schedules/brackets
+
+## Iteration 2 (2026-11)
+- Squad chat (/squad/[id], members only, 3s polling), My Squads list
+- Activity inbox (likes, replies, follows, joins, squad messages) + unread bell badge
+- Clip Reels (full-screen vertical paging, autoplay uploaded video, YouTube embed on native)
+- Game Hubs (/game/[name]) and Help Hub (/help: guides vs stuck, mark solved)
+- Typewriter now letter-by-letter (250 wpm) and starts when the post scrolls into view
+- Fixes: no retries on 4xx (instant squad-chat lock screen), video byte-range streaming, notification cleanup on post delete
+
+## Pending (awaiting user answers)
+- Reading speed 315 wpm; password reset (email); 2FA gate for posting links/videos; typewriter colour setting (standard, blue, red, white, orange, pink, purple); comments on each post (quick reply from feed?)

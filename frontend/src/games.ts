@@ -24,4 +24,5 @@ export const CATEGORY_META: Record<string, { label: string; icon: string }> = {
   esports: { label: "ESPORTS", icon: "trophy" },
   news: { label: "NEWS", icon: "newspaper" },
   lfg: { label: "LFG", icon: "people" },
+  help: { label: "HELP", icon: "help-buoy" },
 };

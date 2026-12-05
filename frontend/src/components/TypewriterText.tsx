@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { StyleProp, Text, TextStyle } from "react-native";
 
 import { useTheme } from "@/src/theme";
 
-// Average adult silent reading pace ≈ 250 words per minute → 240ms per word.
-const MS_PER_WORD = 60000 / 250;
+// Average adult reading pace ≈ 250 words/min × ~5 characters per word → 48ms per letter.
+const MS_PER_CHAR = 60000 / (250 * 5);
+const STEP = 2; // reveal 2 letters per tick (same pace, half the renders)
+const GLOW = 3; // newest letters glow neon
 // Remember progress per text so recycled list rows don't restart.
 const progress = new Map<string, number>();
 
@@ -15,34 +17,32 @@ type Props = {
   numberOfLines?: number;
   testID?: string;
   delay?: number;
+  active?: boolean; // typing starts the first time this becomes true (row revealed on screen)
 };
 
-export function TypewriterText({ text, id, style, numberOfLines, testID, delay = 0 }: Props) {
+export function TypewriterText({ text, id, style, numberOfLines, testID, delay = 0, active = true }: Props) {
   const { colors } = useTheme();
-  const tokens = useMemo(() => text.split(/(\s+)/).filter((t) => t.length > 0), [text]);
-  const wordIdx = useMemo(() => {
-    const idx: number[] = [];
-    tokens.forEach((t, i) => {
-      if (!/^\s+$/.test(t)) idx.push(i);
-    });
-    return idx;
-  }, [tokens]);
-  const total = wordIdx.length;
+  const total = text.length;
   const key = id ?? text;
   const [shown, setShown] = useState(() => progress.get(key) ?? 0);
+  const [started, setStarted] = useState(() => active || (progress.get(key) ?? 0) > 0);
+
+  useEffect(() => {
+    if (active) setStarted(true);
+  }, [active]);
 
   useEffect(() => {
     progress.set(key, shown);
-    if (shown >= total) return;
-    const t = setTimeout(() => setShown((n) => n + 1), shown === 0 ? delay + MS_PER_WORD : MS_PER_WORD);
+    if (!started || shown >= total) return;
+    const t = setTimeout(() => setShown((n) => Math.min(total, n + STEP)), shown === 0 ? delay + MS_PER_CHAR * STEP : MS_PER_CHAR * STEP);
     return () => clearTimeout(t);
-  }, [shown, total, key, delay]);
+  }, [shown, total, key, delay, started]);
 
-  const cut = shown >= total ? tokens.length : shown === 0 ? 0 : wordIdx[shown - 1] + 1;
-  const lastWordStart = shown > 0 && shown < total ? wordIdx[shown - 1] : -1;
-  const before = tokens.slice(0, lastWordStart >= 0 ? lastWordStart : cut).join("");
-  const leading = lastWordStart >= 0 ? tokens.slice(lastWordStart, cut).join("") : "";
-  const rest = tokens.slice(cut).join("");
+  const done = shown >= total;
+  const glowStart = done ? shown : Math.max(0, shown - GLOW);
+  const before = text.slice(0, glowStart);
+  const leading = done ? "" : text.slice(glowStart, shown);
+  const rest = text.slice(shown);
 
   return (
     <Text style={style} numberOfLines={numberOfLines} testID={testID} onLongPress={() => setShown(total)}>

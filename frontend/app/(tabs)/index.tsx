@@ -1,15 +1,19 @@
 import React, { useState } from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
+import Animated, { ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 
+import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
+import { GAMES } from "@/src/games";
 import { usesNativeTabs } from "@/src/navigation";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { FeedList } from "@/src/components/FeedList";
 import { PressableScale } from "@/src/components/PressableScale";
-import { Avatar, Button, Fab, Segmented } from "@/src/components/ui";
+import { Avatar, Button, Chip, Fab, Segmented } from "@/src/components/ui";
 
 export default function Home() {
   const styles = useStyles();
@@ -19,6 +23,35 @@ export default function Home() {
   const router = useRouter();
   const { user } = useAuth();
   const [sort, setSort] = useState("new");
+  const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("/activity/unread"), refetchInterval: 15000 });
+  const hubGames = user?.games.length ? [...user.games, ...GAMES.filter((g) => !user.games.includes(g))] : GAMES;
+
+  const quickLinks = (
+    <View style={styles.quick}>
+      <View style={styles.quickRow}>
+        <PressableScale testID="home-help-hub-link" onPress={() => router.push("/help")} style={styles.quickCard}>
+          <Ionicons name="help-buoy" size={22} color={colors.brandPrimary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.quickTitle}>Help Hub</Text>
+            <Text style={styles.quickSub}>Guides & unstuck tips</Text>
+          </View>
+        </PressableScale>
+        <PressableScale testID="home-my-squads-link" onPress={() => router.push("/squads")} style={styles.quickCard}>
+          <Ionicons name="chatbubbles" size={22} color={colors.brandPrimary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.quickTitle}>My Squads</Text>
+            <Text style={styles.quickSub}>Squad chats</Text>
+          </View>
+        </PressableScale>
+      </View>
+      <Text style={styles.quickLabel}>GAME HUBS</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, height: 56 }} contentContainerStyle={{ gap: spacing.sm, alignItems: "center", paddingHorizontal: spacing.lg }} testID="home-game-hubs">
+        {hubGames.map((g) => (
+          <Chip key={g} testID={`home-hub-${g}`} icon="game-controller" label={g} onPress={() => router.push({ pathname: "/game/[name]", params: { name: g } })} />
+        ))}
+      </ScrollView>
+    </View>
+  );
 
   return (
     <View style={styles.root}>
@@ -31,6 +64,16 @@ export default function Home() {
             <PressableScale testID="home-lfg-button" onPress={() => router.push("/lfg")} style={styles.lfgBtn}>
               <Ionicons name="people" size={16} color={colors.onBrandSecondary} />
               <Text style={styles.lfgText}>LFG</Text>
+            </PressableScale>
+            <PressableScale testID="home-activity-button" onPress={() => router.push("/activity")} style={styles.bell}>
+              <Ionicons name="notifications-outline" size={22} color={colors.onSurface} />
+              {unread.data?.count ? (
+                <Animated.View entering={ZoomIn.springify()} style={styles.badge}>
+                  <Text style={styles.badgeText} testID="home-unread-count">
+                    {unread.data.count > 9 ? "9+" : unread.data.count}
+                  </Text>
+                </Animated.View>
+              ) : null}
             </PressableScale>
             {user ? (
               <PressableScale testID="home-profile-button" onPress={() => router.push(`/user/${user.id}`)}>
@@ -53,6 +96,7 @@ export default function Home() {
         key={sort}
         testID="home-feed"
         params={{ sort }}
+        header={quickLinks}
         bottomPad={bottomChrome + 96}
         empty={
           sort === "foryou"
@@ -88,4 +132,13 @@ const useStyles = makeStyles((c) => ({
     borderColor: c.brandPrimary,
   },
   lfgText: { fontFamily: fonts.display, fontSize: 15, letterSpacing: 1, color: c.onBrandSecondary },
+  bell: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: c.surfaceTertiary },
+  badge: { position: "absolute", top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
+  badgeText: { fontFamily: fonts.display, fontSize: 11, color: c.onBrandPrimary },
+  quick: { paddingTop: spacing.md },
+  quickRow: { flexDirection: "row", gap: spacing.md, paddingHorizontal: spacing.lg },
+  quickCard: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border },
+  quickTitle: { fontFamily: fonts.display, fontSize: 16, color: c.onSurface },
+  quickSub: { fontFamily: fonts.body, fontSize: 11, color: c.muted },
+  quickLabel: { fontFamily: fonts.display, fontSize: 12, letterSpacing: 2, color: c.brandPrimary, paddingHorizontal: spacing.lg, marginTop: spacing.lg },
 }));

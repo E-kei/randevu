@@ -5,8 +5,11 @@ import { QueryClient } from "@tanstack/react-query";
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // Don't retry client errors (404 missing post, 401, 403) — only network/server failures.
-      retry: (count, err) => !/\((4\d\d)\)|not found|unavailable|not your|invalid/i.test((err as Error)?.message ?? "") && count < 2,
+      // Never retry client errors (401/403/404…) — only network/server failures.
+      retry: (count, err) => {
+        const status = (err as Error & { status?: number })?.status;
+        return !(status && status >= 400 && status < 500) && count < 2;
+      },
     },
   },
 });

@@ -1,0 +1,46 @@
+{
+  "summary": "Iteration 2 tested: Activity Inbox, Squad Chat, Help Hub, Game Hubs, Clip Reels, letter-by-letter typewriter. Backend: 28/28 pytest pass (9 new tests in test_iteration2_features.py plus the 19 regression tests). Frontend (390x844 web): home bell badge, activity list and tap-to-navigate, Help Hub guide/stuck toggle, compose help chips, mark solved/unsolved, LFG chat button, squad chat send, My Squads, Game Hub sections and follow toggle, post-game-link, reels paging, mute and upload button, and typewriter gating by visibility all work. Bugs: (1) a non-member opening /squad/{id} sees a spinner plus a working message input for about 3-10s before the locked state shows (retry predicate misses the 403 message); (2) uploaded .mov reels play as a black screen on web, and /api/files has no HTTP Range support, which iOS AVPlayer needs; (3) orphan notifications for deleted posts; (4) several touch targets under 44px. No deprecated Expo packages found (no expo-av or expo-barcode-scanner; uses expo-video). No SafeAreaView-from-react-native issues found.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/files/{path}", "issue": "No HTTP Range/206 support (a Range request returns 200 with all 55MB of the file, and no Accept-Ranges header). Files over 8MB are not cached, so every play downloads the whole file from storage again. iOS AVPlayer (expo-video) needs byte-range support to stream, so uploaded clips will probably not play on iOS, and reels are slow everywhere.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "DELETE /api/posts/{id}", "issue": "Doesn't delete related notifications or squad messages. The Activity list then shows dangling items like '@x replied to' with no post title, and tapping them opens a 404 post."},
+      {"endpoint": "POST /api/squads/{id}/messages", "issue": "Creates one notification per member for every message, so the inbox floods in an active chat. Consider grouping them, e.g. one unread item per squad."},
+      {"endpoint": "GET /api/squads/{id}/messages", "issue": "The frontend polls every 3s and fetches all 300 messages each time, even though the endpoint supports ?after=. GET /squads/mine runs one query per squad for last_message (N+1)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "app/squad/[id].tsx", "issue": "A non-member sees an endless-looking spinner AND a usable squad-message-input/send composer for about 3-10s before the locked state appears. RCA: the retry predicate in src/query-client.ts:9 matches only '(4xx)|not found|...', and the backend 403 detail 'Join the squad to see its chat' doesn't match, so react-query retries twice with backoff (refetchInterval also keeps polling). Fix: put the HTTP status on the thrown error in src/api.ts and skip retries for any 4xx; don't render the composer until q.data exists.", "testID": "squad-chat-locked", "priority": "HIGH"},
+      {"component": "Reels (uploaded video)", "issue": "Reel for an uploaded .mov (video/quicktime, 55MB) renders as an all-black screen on web, with no poster and no error or fallback. The home feed card shows a spinner stuck at 0:00. Chrome can't decode most QuickTime/HEVC, and there is no Range support (see backend). Show a thumbnail or fallback, and consider transcoding uploads or limiting them to mp4.", "testID": "reel-2e8d10b3-f970-4007-85f9-938ee8a3b345", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Touch targets under 44px", "issues": ["home-activity-button 40x40", "lfg-chat-button-{id} height 36", "game-hub-follow height 36", "clips-upload-button height 40", "reel like-button-{id} width 30", "post-game-link-{id} is about 58x15 (inline text link)", "reel game label (Text onPress) has no testID or hit area"]},
+      {"screen": "TypewriterText", "issue_note": "STEP=2 reveals 2 letters per 96ms tick, not strictly one letter at a time. Same speed, but it can look like letter pairs. User asked for letter-by-letter.", "issues": ["src/components/TypewriterText.tsx:8 STEP=2"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration2_features.py", "/app/backend/tests/test_lobbylink_api.py", "/app/test_reports/pytest/pytest_results_iter2.xml"],
+  "action_items": [
+    "Squad chat: don't retry 4xx errors (check res.status, not the message text) and hide the composer until data loads, so non-members see the locked state right away.",
+    "Add HTTP Range (206) support to GET /api/files/{path} (or redirect or stream with Accept-Ranges), so expo-video on iOS can stream uploads.",
+    "Reels: add a fallback or poster for videos that can't be played (e.g. .mov on web), or transcode or limit uploads to mp4/H.264.",
+    "On post delete, also delete that post's notifications and messages, or hide notifications whose post is gone.",
+    "Make the touch targets listed in design_issues at least 44px (hitSlop or minHeight).",
+    "Optional: group squad-message notifications, and poll squad chat with ?after=."
+  ],
+  "critical_code_review_comments": [
+    "src/query-client.ts:9 decides whether to retry by matching the error message text. This is fragile: any 4xx with a custom detail gets retried.",
+    "server.py download(): reads the whole object into memory for each request, and files over 8MB are never cached.",
+    "server.py notify() for messages: an insert per member in a loop. Use insert_many."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration2_features.py (new)"],
+  "success_rate": {"backend": "100% (28/28)", "frontend": "~85% (all flows work; squad locked-state delay and black uploaded-video reel)"},
+  "seed_data_creation": "Created TEST_ users via register: several from pytest, plus test_uid03651d8@example.com / Passw0rd! for UI testing. TEST_ posts made by pytest are deleted by the fixture. Deleted by id: the UI help post 4ab6cdb2, the UI squad message 49fd4f81 on the seeded squad, and the notifications it created, including TEST_-actor notifications on demo. Side effect: opening Activity as demo marked demo's existing notifications as read (expected app behavior).",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The seeded squad 1670836a-ecf8-441f-b70e-4e851c49a7ef ('Need 2 for ranked grind', Apex) is FULL (3/3: admin, demo, Ekei). Ekei looks like a real user with a 55MB .mov highlight 2e8d10b3. Use the TEST_ user above for the non-member squad view. The 19 tests in test_lobbylink_api.py create notifications on demo's account, so clean them up afterwards. Pytest runs with xdist, so module fixtures are created separately for each worker.",
+  "rca_of_issue": "Squad locked-state delay: the backend returns 403 'Join the squad to see its chat'. api.ts throws new Error(detail) without the status. The query-client retry regex doesn't match, so it retries twice with backoff (about 3s+) before isError, and the composer renders in the meantime. Reproduce: log in as a non-member and open /squad/1670836a-ecf8-441f-b70e-4e851c49a7ef. The spinner and input show for more than 3s, and squad-chat-locked appears only after about 10s."
+}

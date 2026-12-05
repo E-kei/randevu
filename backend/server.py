@@ -63,6 +63,13 @@ INDEXES: dict[str, list[IndexModel]] = {
     "files": [
         IndexModel([("storage_path", ASCENDING)], name="storage_path", unique=True),
     ],
+    "notifications": [
+        IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created"),
+        IndexModel([("user_id", ASCENDING), ("read", ASCENDING)], name="user_read"),
+    ],
+    "messages": [
+        IndexModel([("post_id", ASCENDING), ("created_at", ASCENDING)], name="post_created"),
+    ],
 }
 
 
@@ -86,7 +93,7 @@ async def health():
 
 api = APIRouter(prefix="/api")
 
-Category = Literal["general", "forum", "highlight", "esports", "news", "lfg"]
+Category = Literal["general", "forum", "highlight", "esports", "news", "lfg", "help"]
 AVATAR_COLORS = ["#D4FF00", "#00E676", "#FF3D00", "#FFEA00", "#FF4081", "#18FFFF"]
 
 
@@ -144,9 +151,14 @@ class PostIn(BaseModel):
     media_type: Optional[Literal["image", "video"]] = None
     video_url: Optional[str] = None
     lfg: Optional[LfgIn] = None
+    help_type: Optional[Literal["guide", "stuck"]] = None
 
 
 class CommentIn(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+
+class MessageIn(BaseModel):
     body: str = Field(min_length=1, max_length=1000)
 
 
@@ -266,7 +278,48 @@ async def toggle_follow(user_id: str, user=Depends(current_user)):
     else:
         await db.follows.insert_one({**q, "created_at": now_iso()})
         following = True
+        await notify(user_id, user["id"], "follow")
     return {"following": following, "followers": await db.follows.count_documents({"following_id": user_id})}
+
+
+# ---------------- Activity ----------------
+async def notify(recipient_id: str, actor_id: str, ntype: str, post_id: Optional[str] = None, text: str = ""):
+    if recipient_id == actor_id:
+        return
+    await db.notifications.insert_one({
+        "id": str(uuid.uuid4()), "user_id": recipient_id, "actor_id": actor_id, "type": ntype,
+        "post_id": post_id, "text": text[:140], "read": False, "created_at": now_iso(),
+    })
+
+
+@api.get("/activity")
+async def list_activity(limit: int = Query(50, ge=1, le=100), user=Depends(current_user)):
+    docs = await db.notifications.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+    actor_ids = list({d["actor_id"] for d in docs})
+    post_ids = list({d["post_id"] for d in docs if d.get("post_id")})
+    actors = {a["id"]: a async for a in db.users.find({"id": {"$in": actor_ids}}, {"_id": 0, "id": 1, "username": 1, "avatar_color": 1})}
+    posts = {p["id"]: p async for p in db.posts.find({"id": {"$in": post_ids}}, {"_id": 0, "id": 1, "title": 1, "body": 1, "category": 1})}
+    out = []
+    for d in docs:
+        p = posts.get(d.get("post_id") or "")
+        out.append({
+            "id": d["id"], "type": d["type"], "read": d["read"], "created_at": d["created_at"], "text": d.get("text", ""),
+            "post_id": d.get("post_id"), "post_title": (p.get("title") or p.get("body", "")[:60]) if p else None,
+            "post_category": p.get("category") if p else None,
+            "actor": actors.get(d["actor_id"], {"id": d["actor_id"], "username": "unknown", "avatar_color": AVATAR_COLORS[0]}),
+        })
+    return out
+
+
+@api.get("/activity/unread")
+async def unread_activity(user=Depends(current_user)):
+    return {"count": await db.notifications.count_documents({"user_id": user["id"], "read": False})}
+
+
+@api.post("/activity/read")
+async def read_activity(user=Depends(current_user)):
+    await db.notifications.update_many({"user_id": user["id"], "read": False}, {"$set": {"read": True}})
+    return {"ok": True}
 
 
 # ---------------- Posts ----------------
@@ -287,6 +340,7 @@ async def serialize_posts(docs: List[dict], viewer_id: str) -> List[dict]:
             "game": d.get("game", ""), "media_path": d.get("media_path"), "media_type": d.get("media_type"),
             "video_url": d.get("video_url"), "lfg": lfg, "like_count": len(likes), "liked": viewer_id in likes,
             "comment_count": d.get("comment_count", 0), "created_at": d["created_at"],
+            "help_type": d.get("help_type"), "solved": d.get("solved", False),
             "author": {"id": a.get("id", d["author_id"]), "username": a.get("username", "unknown"),
                        "avatar_color": a.get("avatar_color", AVATAR_COLORS[0]), "role": a.get("role", "user")},
         })
@@ -295,11 +349,13 @@ async def serialize_posts(docs: List[dict], viewer_id: str) -> List[dict]:
 
 @api.get("/posts")
 async def list_posts(
-    category: Optional[str] = None, sort: Literal["new", "foryou"] = "new", author_id: Optional[str] = None,
-    game: Optional[str] = None, limit: int = Query(20, ge=1, le=50), skip: int = Query(0, ge=0),
+    category: Optional[str] = None, sort: Literal["new", "foryou", "top"] = "new", author_id: Optional[str] = None,
+    game: Optional[str] = None, help_type: Optional[str] = None, limit: int = Query(20, ge=1, le=50), skip: int = Query(0, ge=0),
     user=Depends(current_user),
 ):
     q: dict = {}
+    if help_type:
+        q["help_type"] = help_type
     if category:
         cats = category.split(",")
         q["category"] = {"$in": cats} if len(cats) > 1 else cats[0]
@@ -326,6 +382,10 @@ async def list_posts(
 
         docs.sort(key=score, reverse=True)
         docs = docs[skip: skip + limit]
+    elif sort == "top":
+        docs = await db.posts.find(q, {"_id": 0}).sort("created_at", -1).limit(300).to_list(300)
+        docs.sort(key=lambda d: (len(d.get("likes", [])) * 2 + d.get("comment_count", 0) * 3, d["created_at"]), reverse=True)
+        docs = docs[skip: skip + limit]
     else:
         docs = await db.posts.find(q, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
     return await serialize_posts(docs, user["id"])
@@ -341,6 +401,8 @@ async def create_post(data: PostIn, user=Depends(current_user)):
         raise HTTPException(400, "Highlights need a clip or a video link")
     if data.category == "lfg" and not data.game.strip():
         raise HTTPException(400, "Tell squads which game you're playing")
+    if data.category == "help" and not data.title.strip():
+        raise HTTPException(400, "Give your help post a title")
     if data.video_url and data.video_url.strip() and not re.match(r"^https?://\S+$", data.video_url.strip()):
         raise HTTPException(400, "Video link must be a valid http(s) URL")
     if data.media_path:
@@ -353,6 +415,7 @@ async def create_post(data: PostIn, user=Depends(current_user)):
         "media_type": data.media_type, "video_url": (data.video_url or "").strip() or None,
         "lfg": ({**data.lfg.model_dump(), "joined": [user["id"]]} if data.category == "lfg" and data.lfg else None),
         "likes": [], "comment_count": 0, "created_at": now_iso(),
+        "help_type": (data.help_type or "stuck") if data.category == "help" else None, "solved": False,
     }
     if data.category == "lfg" and not doc["lfg"]:
         doc["lfg"] = {**LfgIn().model_dump(), "joined": [user["id"]]}
@@ -377,16 +440,20 @@ async def delete_post(post_id: str, user=Depends(current_user)):
         raise HTTPException(403, "Not your post")
     await db.posts.delete_one({"id": post_id})
     await db.comments.delete_many({"post_id": post_id})
+    await db.notifications.delete_many({"post_id": post_id})
+    await db.messages.delete_many({"post_id": post_id})
     return {"ok": True}
 
 
 @api.post("/posts/{post_id}/like")
 async def toggle_like(post_id: str, user=Depends(current_user)):
-    d = await db.posts.find_one({"id": post_id}, {"likes": 1})
+    d = await db.posts.find_one({"id": post_id}, {"likes": 1, "author_id": 1, "title": 1, "body": 1})
     if not d:
         raise HTTPException(404, "Post not found")
     liked = user["id"] in d.get("likes", [])
     await db.posts.update_one({"id": post_id}, {"$pull" if liked else "$addToSet": {"likes": user["id"]}})
+    if not liked:
+        await notify(d["author_id"], user["id"], "like", post_id)
     d = await db.posts.find_one({"id": post_id}, {"likes": 1})
     return {"liked": not liked, "like_count": len(d.get("likes", []))}
 
@@ -408,8 +475,68 @@ async def toggle_join(post_id: str, user=Depends(current_user)):
         )
         if res.matched_count == 0:
             raise HTTPException(400, "Squad is full")
+        await notify(d["author_id"], user["id"], "join", post_id)
     d = await db.posts.find_one({"id": post_id}, {"_id": 0})
     return (await serialize_posts([d], user["id"]))[0]
+
+
+@api.post("/posts/{post_id}/solve")
+async def toggle_solved(post_id: str, user=Depends(current_user)):
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not d or d.get("category") != "help":
+        raise HTTPException(404, "Help post not found")
+    if d["author_id"] != user["id"]:
+        raise HTTPException(403, "Only the author can mark this solved")
+    await db.posts.update_one({"id": post_id}, {"$set": {"solved": not d.get("solved", False)}})
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    return (await serialize_posts([d], user["id"]))[0]
+
+
+# ---------------- Squad chat ----------------
+async def squad_for_member(post_id: str, user_id: str) -> dict:
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not d or not d.get("lfg"):
+        raise HTTPException(404, "Squad not found")
+    if user_id not in d["lfg"].get("joined", []):
+        raise HTTPException(403, "Join the squad to see its chat")
+    return d
+
+
+@api.get("/squads/mine")
+async def my_squads(user=Depends(current_user)):
+    docs = await db.posts.find({"category": "lfg", "lfg.joined": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(50).to_list(50)
+    out = await serialize_posts(docs, user["id"])
+    for p in out:
+        last = await db.messages.find({"post_id": p["id"]}, {"_id": 0}).sort("created_at", -1).limit(1).to_list(1)
+        p["last_message"] = last[0] if last else None
+    out.sort(key=lambda p: (p["last_message"] or {}).get("created_at", p["created_at"]), reverse=True)
+    return out
+
+
+@api.get("/squads/{post_id}/messages")
+async def list_messages(post_id: str, after: Optional[str] = None, user=Depends(current_user)):
+    d = await squad_for_member(post_id, user["id"])
+    q: dict = {"post_id": post_id}
+    if after:
+        q["created_at"] = {"$gt": after}
+    docs = await db.messages.find(q, {"_id": 0}).sort("created_at", 1).limit(300).to_list(300)
+    member_ids = d["lfg"].get("joined", [])
+    members = [m async for m in db.users.find({"id": {"$in": member_ids}}, {"_id": 0, "id": 1, "username": 1, "avatar_color": 1})]
+    by_id = {m["id"]: m for m in members}
+    for m in docs:
+        m["author"] = by_id.get(m["author_id"]) or {"id": m["author_id"], "username": "former member", "avatar_color": AVATAR_COLORS[0]}
+    return {"messages": docs, "members": members, "leader_id": d["author_id"], "title": d.get("title") or d.get("game")}
+
+
+@api.post("/squads/{post_id}/messages")
+async def send_message(post_id: str, data: MessageIn, user=Depends(current_user)):
+    d = await squad_for_member(post_id, user["id"])
+    m = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
+    await db.messages.insert_one(m)
+    m.pop("_id", None)
+    for member in d["lfg"].get("joined", []):
+        await notify(member, user["id"], "message", post_id, m["body"])
+    return {**m, "author": {"id": user["id"], "username": user["username"], "avatar_color": user.get("avatar_color")}}
 
 
 @api.get("/posts/{post_id}/comments")
@@ -422,10 +549,11 @@ async def list_comments(post_id: str, user=Depends(current_user)):
 
 @api.post("/posts/{post_id}/comments")
 async def add_comment(post_id: str, data: CommentIn, user=Depends(current_user)):
-    if not await db.posts.find_one({"id": post_id}):
+    if not (p := await db.posts.find_one({"id": post_id}, {"author_id": 1})):
         raise HTTPException(404, "Post not found")
     c = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
     await db.comments.insert_one(c)
+    await notify(p["author_id"], user["id"], "comment", post_id, c["body"])
     c.pop("_id", None)
     await db.posts.update_one({"id": post_id}, {"$inc": {"comment_count": 1}})
     return {**c, "author": {"id": user["id"], "username": user["username"], "avatar_color": user.get("avatar_color")}}
@@ -488,10 +616,17 @@ async def upload(file: UploadFile = File(...), user=Depends(current_user)):
 
 
 _file_cache: dict[str, tuple[bytes, str]] = {}
+MAX_CACHE_BYTES = 300 * 1024 * 1024
+
+
+def _cache_put(path: str, data: bytes, ctype: str) -> None:
+    while _file_cache and sum(len(v[0]) for v in _file_cache.values()) + len(data) > MAX_CACHE_BYTES:
+        _file_cache.pop(next(iter(_file_cache)))
+    _file_cache[path] = (data, ctype)
 
 
 @api.get("/files/{path:path}")
-async def download(path: str, token: Optional[str] = None, authorization: Optional[str] = Header(default=None)):
+async def download(path: str, token: Optional[str] = None, authorization: Optional[str] = Header(default=None), range_header: Optional[str] = Header(default=None, alias="Range")):
     raw = token or (authorization.split(" ", 1)[1] if authorization and " " in authorization else None)
     if not raw:
         raise HTTPException(401, "Not authenticated")
@@ -503,11 +638,24 @@ async def download(path: str, token: Optional[str] = None, authorization: Option
         data, ctype = _file_cache[path]
     else:
         data, ctype = await run_in_threadpool(get_object, path)
-        if len(data) < 8 * 1024 * 1024:
-            if len(_file_cache) >= 40:
-                _file_cache.pop(next(iter(_file_cache)))
-            _file_cache[path] = (data, ctype)
-    return Response(content=data, media_type=rec.get("content_type", ctype), headers={"Cache-Control": "private, max-age=86400"})
+        if len(data) <= MAX_UPLOAD:
+            _cache_put(path, data, ctype)
+    media_type = rec.get("content_type", ctype)
+    size = len(data)
+    base_headers = {"Cache-Control": "private, max-age=86400", "Accept-Ranges": "bytes"}
+    m = re.match(r"bytes=(\d*)-(\d*)", range_header or "")
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1):
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else size - 1
+        else:
+            start, end = max(0, size - int(m.group(2))), size - 1
+        end = min(end, size - 1)
+        if start > end or start >= size:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        return Response(content=data[start:end + 1], status_code=206, media_type=media_type,
+                        headers={**base_headers, "Content-Range": f"bytes {start}-{end}/{size}"})
+    return Response(content=data, media_type=media_type, headers=base_headers)
 
 
 # ---------------- External news (RSS) ----------------
@@ -585,6 +733,19 @@ async def seed():
     demo = await db.users.find_one({"email": "demo@lobbylink.gg"})
     if not demo:
         demo = await create_user("NeonViper", "demo@lobbylink.gg", "Demo@12345", ["Valorant", "Apex Legends", "Fortnite"], bio="Duelist main. Clutch or kick.")
+    if await db.posts.count_documents({"category": "help"}) == 0:
+        t0 = datetime.now(timezone.utc)
+        helps = [
+            (admin, "guide", "Valorant for total beginners: your first 10 hours", "Start in Unrated, not Ranked. Pick one Controller or Sentinel agent and learn their utility. Crosshair placement beats aim: keep it at head height and pre-aim corners. Buy as a team, save as a team.", "Valorant", 45),
+            (admin, "guide", "Apex Legends starter guide: landing, looting, surviving", "Avoid hot drops for your first matches. Grab armor first, then a close-range and a mid-range gun. Ping everything for your squad and always know where the ring is moving.", "Apex Legends", 90),
+            (demo, "stuck", "Hardstuck Gold in League, what am I missing?", "I main mid, decent mechanics, but I keep losing after laning phase. How do I learn to roam and close out games?", "League of Legends", 25),
+        ]
+        for author, ht, title, body, game, mins in helps:
+            await db.posts.insert_one({
+                "id": str(uuid.uuid4()), "author_id": author["id"], "category": "help", "title": title, "body": body, "game": game,
+                "media_path": None, "media_type": None, "video_url": None, "lfg": None, "help_type": ht, "solved": False,
+                "likes": [], "comment_count": 0, "created_at": (t0 - timedelta(minutes=mins)).isoformat(),
+            })
     if await db.posts.count_documents({}) > 0:
         return
     t = datetime.now(timezone.utc)

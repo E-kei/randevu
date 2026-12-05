@@ -1,8 +1,9 @@
-import React from "react";
-import { ActivityIndicator, FlatList, RefreshControl, Text, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { ActivityIndicator, FlatList, RefreshControl, Text, View, ViewToken } from "react-native";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { api, Post } from "@/src/api";
+import { VisibleContext } from "@/src/visibility";
 import { fonts, spacing, useTheme } from "@/src/theme";
 import { PostCard } from "@/src/components/PostCard";
 import { Button, EmptyState, SkeletonCard } from "@/src/components/ui";
@@ -28,12 +29,20 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
     getNextPageParam: (last, all) => (last.length < PAGE ? undefined : all.length * PAGE),
   });
   const posts = q.data?.pages.flat() ?? [];
+  const [visible, setVisible] = useState<Set<string>>(() => new Set());
+  const onViewable = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    setVisible(new Set(viewableItems.map((v) => String(v.key))));
+  }).current;
+  const viewConfig = useRef({ itemVisiblePercentThreshold: 35 }).current;
 
   return (
+    <VisibleContext.Provider value={visible}>
     <FlatList
       testID={testID}
       data={posts}
       keyExtractor={(p) => p.id}
+      onViewableItemsChanged={onViewable}
+      viewabilityConfig={viewConfig}
       renderItem={({ item, index }) => <PostCard post={item} index={index} variant={variant} />}
       ListHeaderComponent={header}
       contentContainerStyle={{ paddingTop: variant === "thread" ? 0 : spacing.sm, paddingBottom: bottomPad }}
@@ -58,5 +67,6 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
       }
       ListFooterComponent={q.isFetchingNextPage ? <ActivityIndicator color={colors.brandPrimary} style={{ margin: spacing.lg }} /> : null}
     />
+    </VisibleContext.Provider>
   );
 }

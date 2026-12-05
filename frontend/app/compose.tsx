@@ -18,7 +18,7 @@ import { ClipPlayer } from "@/src/components/MediaView";
 import { PressableScale } from "@/src/components/PressableScale";
 import { Button, Chip, ChipRow, StackHeader } from "@/src/components/ui";
 
-const CATS: Category[] = ["general", "forum", "highlight", "esports", "news", "lfg"];
+const CATS: Category[] = ["general", "forum", "highlight", "esports", "news", "lfg", "help"];
 const PLACEHOLDER: Record<Category, string> = {
   general: "What's happening in your games?",
   forum: "Give the community some context…",
@@ -26,6 +26,7 @@ const PLACEHOLDER: Record<Category, string> = {
   esports: "Match results, roster moves, hot takes…",
   news: "What's the story and why it matters",
   lfg: "Playstyle, schedule, vibes…",
+  help: "Share the steps, or explain exactly where you're stuck",
 };
 
 export default function Compose() {
@@ -35,7 +36,8 @@ export default function Compose() {
   const router = useRouter();
   const toast = useToast();
   const qc = useQueryClient();
-  const params = useLocalSearchParams<{ category?: string; game?: string }>();
+  const params = useLocalSearchParams<{ category?: string; game?: string; help_type?: string }>();
+  const [helpType, setHelpType] = useState<"guide" | "stuck">(params.help_type === "guide" ? "guide" : "stuck");
   const [category, setCategory] = useState<Category>((CATS.includes(params.category as Category) ? params.category : "general") as Category);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -49,7 +51,7 @@ export default function Compose() {
   const [mic, setMic] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const needsTitle = category === "forum" || category === "news" || category === "esports" || category === "highlight" || category === "lfg";
+  const needsTitle = category !== "general";
 
   const pickMedia = async () => {
     const perm = await ImagePicker.getMediaLibraryPermissionsAsync();
@@ -102,6 +104,7 @@ export default function Compose() {
           media_type: media?.type ?? null,
           video_url: videoUrl.trim() || null,
           lfg: category === "lfg" ? { platform, rank, slots, mic } : null,
+          help_type: category === "help" ? helpType : null,
         },
       });
       qc.invalidateQueries({ queryKey: ["posts"] });
@@ -125,13 +128,19 @@ export default function Compose() {
         </ChipRow>
 
         <View style={styles.form}>
+          {category === "help" && (
+            <Animated.View entering={FadeIn} style={styles.wrap}>
+              <Chip testID="compose-help-guide" icon="school" label="New player guide" selected={helpType === "guide"} onPress={() => setHelpType("guide")} />
+              <Chip testID="compose-help-stuck" icon="help-buoy" label="I'm stuck" selected={helpType === "stuck"} onPress={() => setHelpType("stuck")} />
+            </Animated.View>
+          )}
           {needsTitle && (
             <Animated.View entering={FadeIn}>
               <TextInput
                 testID="compose-title-input"
                 value={title}
                 onChangeText={setTitle}
-                placeholder={category === "forum" ? "Thread title" : category === "lfg" ? "e.g. Need 2 for ranked grind" : "Headline"}
+                placeholder={category === "forum" ? "Thread title" : category === "lfg" ? "e.g. Need 2 for ranked grind" : category === "help" ? (helpType === "guide" ? "Guide title" : "What are you stuck on?") : "Headline"}
                 placeholderTextColor={colors.muted}
                 style={styles.titleInput}
                 maxLength={140}

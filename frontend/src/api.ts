@@ -8,7 +8,20 @@ export const getApiToken = () => token;
 
 export type Author = { id: string; username: string; avatar_color: string; role?: string };
 export type Lfg = { platform: string; rank: string; slots: number; mic: boolean; joined_count: number; is_joined: boolean };
-export type Category = "general" | "forum" | "highlight" | "esports" | "news" | "lfg";
+export type Category = "general" | "forum" | "highlight" | "esports" | "news" | "lfg" | "help";
+export type Activity = {
+  id: string;
+  type: "like" | "comment" | "follow" | "join" | "message";
+  read: boolean;
+  created_at: string;
+  text: string;
+  post_id: string | null;
+  post_title: string | null;
+  post_category: Category | null;
+  actor: Author;
+};
+export type Message = { id: string; post_id: string; author_id: string; body: string; created_at: string; author: Author };
+export type SquadChat = { messages: Message[]; members: Author[]; leader_id: string; title: string };
 export type Post = {
   id: string;
   category: Category;
@@ -23,7 +36,10 @@ export type Post = {
   liked: boolean;
   comment_count: number;
   created_at: string;
+  help_type: "guide" | "stuck" | null;
+  solved: boolean;
   author: Author;
+  last_message?: Message | null;
 };
 export type User = {
   id: string;
@@ -53,7 +69,9 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const d = (data as any)?.detail;
-    throw new Error(typeof d === "string" ? d : Array.isArray(d) ? d[0]?.msg ?? "Request failed" : `Request failed (${res.status})`);
+    const err = new Error(typeof d === "string" ? d : Array.isArray(d) ? d[0]?.msg ?? "Request failed" : `Request failed (${res.status})`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   return data as T;
 }
