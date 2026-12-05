@@ -1,0 +1,46 @@
+{
+  "summary": "Iteration 3 (store readiness, typing settings, password reset, email verification and link gating, quick reply, squad invites). Backend: new pytest suite tests/test_iteration3_features.py has 15 tests and 14 pass. The full regression run (iterations 1-3) is 42/43. The one failure is a real bug: latest_comment shows comments from blocked users. Frontend (390x844, Playwright): every requested flow works end-to-end. That covers the compose verify gate and 403 toast, /verify (send, wrong code, right code, link input unlocked), /invite/{code} (preview, join, opens squad chat, invalid code), quick reply with the latest-comment preview, the moderation sheet (report post with a reason, block user, posts hidden on the profile and home feed), the Settings blocked-players sheet with unblock, the colour picker (pink persisted in localStorage after reload), forgot password (email prefilled, send, 60s cooldown error, wrong code error, reset logs you in), delete account (button disabled until a password is typed, wrong password error, success goes back to /login), and the admin moderation queue (remove). One web-only issue: the LFG Invite button shows 'Share is not supported in this browser' and has no fallback. No deprecated Expo packages found (expo-av, expo-barcode-scanner and expo-background-fetch are absent).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/posts (serialize_posts latest_comment)", "issue": "latest_comment aggregation (server.py:344-350) does not exclude blocked authors. A blocked user's comment still shows as the feed-card preview, even though GET /posts/{id}/comments filters it out. Reproduced in test_block_hides_posts_and_comments."},
+      {"endpoint": "notify() / GET /api/activity", "issue": "notify() (server.py:298) and the activity feed do not check the block list. A blocked user's comments, likes, follows and squad joins still notify the blocker."},
+      {"endpoint": "POST /api/posts/{id}/comments, POST /api/invites/{code}/join, follow", "issue": "Blocking only hides content. The blocked user can still comment on, follow, or join the blocker's squad. Consider stopping these interactions in both directions."},
+      {"endpoint": "GET /api/posts/{id}/comments", "issue": "The comment author payload has no 'verified' field, so the ✓ badge can't show on comments or the latest_comment preview."},
+      {"endpoint": "DELETE /api/users/me", "issue": "Reports filed by or about the deleted user, plus their uploaded files (db.files and object storage), are left behind."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PostCard LFG invite", "issue": "On web (and in any browser without navigator.share), tapping Invite shows the error toast 'Share is not supported in this browser'. The code is created but the link never reaches the user. Add a fallback: Clipboard.setStringAsync(url) plus a 'Link copied' toast. Reference: src/components/PostCard.tsx:72-83", "testID": "lfg-invite-button-{id}", "priority": "MEDIUM"},
+      {"component": "PostCard LFG invite link", "issue": "Linking.createURL('/invite/code') returns exp:// in Expo Go and a custom scheme (lobbylink://) in builds, so people without the app can't open the shared link. Consider sharing an https link as well.", "testID": "lfg-invite-button-{id}", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Settings delete sheet / Moderation sheet", "issues": ["Error toasts such as 'Incorrect password' are drawn under the Modal backdrop. On web they appear dimmed. On native the RN Modal will likely hide them completely. Show the error inline inside the sheet instead.", "The delete-password input is not cleared when the sheet is closed."]},
+      {"screen": "Global toast", "issues": ["The toast covers the StackHeader back button for a few seconds after an action."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration3_features.py", "/app/backend/tests/ui_prep_iter3.py", "/app/test_reports/pytest/pytest_iter3.xml"],
+  "action_items": [
+    "Filter latest_comment by viewer's blocked list in serialize_posts (pass viewer blocked ids and add {'author_id': {'$nin': blocked}} to the $match).",
+    "Skip notify() when the recipient has blocked the actor, and filter /activity by blocked actor_ids.",
+    "Add a clipboard fallback for Share.share in the LFG invite flow (web and unsupported browsers). Consider an https invite URL.",
+    "Show errors inline inside the Delete-account and Report sheets, because toasts render beneath the Modal.",
+    "Optional: include 'verified' in the comment author payload; on account deletion, clean up reports and files."
+  ],
+  "critical_code_review_comments": [
+    "Typewriter: 60000/(315*5) = 38.1ms per letter, STEP=1. Matches the spec.",
+    "check_code: wrong codes return 400, and after 5 attempts even the correct code gets 429 until a new code is issued. Verified.",
+    "reset_password marks the user verified (proof of email ownership). Reasonable, just noting it.",
+    "invite_code is correctly stripped for non-leaders in serialize_posts, GET /invites/{code} and GET /posts/{id}."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration3_features.py (new)", "/app/backend/tests/ui_prep_iter3.py (new UI test helper)"],
+  "success_rate": {"backend": "93% (14/15 new; 42/43 full regression)", "frontend": "95% (all flows pass; invite share fails on web)"},
+  "seed_data_creation": "Created and then deleted TEST_ users (example.com), posts, a squad and a report. Demo's block list is left empty and the colour is reset to standard. No seeded data was changed. delivered@resend.dev was not touched (still unverified).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "To test codes, plant a bcrypt hash in email_codes. ui_prep_iter3.py 'watch' mode rewrites new codes for the prepped users to 123456. Sheets use a SlideInDown animation, so wait about 1s after opening one before clicking rows, or Playwright reports 'outside of viewport'.",
+  "rca_of_issue": "latest_comment leak: the serialize_posts aggregation $match only filters on post_id, with no viewer block filter. Reproduce: A blocks B, B has commented on A's post, A's feed card shows B's comment preview. Fix: add author_id $nin viewer.blocked to the $match."
+}

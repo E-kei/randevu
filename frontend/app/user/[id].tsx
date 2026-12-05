@@ -17,6 +17,7 @@ import { FeedList } from "@/src/components/FeedList";
 import { PressableScale } from "@/src/components/PressableScale";
 import { Avatar, Button, Segmented, Tag } from "@/src/components/ui";
 import { TypewriterText } from "@/src/components/TypewriterText";
+import { ModerationSheet } from "@/src/components/Sheet";
 
 export default function Profile() {
   const styles = useStyles();
@@ -25,12 +26,24 @@ export default function Profile() {
   const router = useRouter();
   const toast = useToast();
   const qc = useQueryClient();
-  const { user: me, logout } = useAuth();
+  const { user: me } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [tab, setTab] = useState("all");
   const [busy, setBusy] = useState(false);
+  const [modTarget, setModTarget] = useState<{ type: "user"; id: string; userId: string; username: string } | null>(null);
   const q = useQuery({ queryKey: ["user", id], queryFn: () => api<User>(`/users/${id}`) });
   const isMe = me?.id === id;
+
+  const unblock = async () => {
+    try {
+      await api(`/users/${id}/block`, { method: "POST" });
+      qc.invalidateQueries({ queryKey: ["user", id] });
+      qc.invalidateQueries({ queryKey: ["posts"] });
+      toast("Unblocked", { type: "success" });
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+    }
+  };
 
   const follow = async () => {
     setBusy(true);
@@ -66,26 +79,22 @@ export default function Profile() {
           <View style={{ flex: 1 }}>
             <Text style={styles.name} testID="profile-username">
               @{u.username}
+              {u.verified ? <Text style={{ color: colors.brandPrimary }}> ✓</Text> : null}
             </Text>
             {u.role === "admin" ? <Tag label="ADMIN" icon="shield-checkmark" /> : null}
           </View>
           {isMe ? (
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
               <Button testID="profile-edit-button" small variant="ghost" label="Edit" icon="create-outline" onPress={() => router.push("/edit-profile")} />
-              <Button
-                testID="profile-logout-button"
-                small
-                variant="ghost"
-                label=""
-                icon="log-out-outline"
-                onPress={async () => {
-                  await logout();
-                  router.replace("/login");
-                }}
-              />
+              <Button testID="profile-settings-button" small variant="ghost" label="" icon="settings-outline" onPress={() => router.push("/settings")} />
             </View>
+          ) : u.is_blocked ? (
+            <Button testID="profile-unblock-button" small variant="ghost" label="Unblock" icon="ban-outline" onPress={unblock} />
           ) : (
-            <Button testID="profile-follow-button" small variant={u.is_following ? "ghost" : "primary"} label={u.is_following ? "Following" : "Follow"} loading={busy} onPress={follow} />
+            <View style={{ flexDirection: "row", gap: spacing.sm }}>
+              <Button testID="profile-follow-button" small variant={u.is_following ? "ghost" : "primary"} label={u.is_following ? "Following" : "Follow"} loading={busy} onPress={follow} />
+              <Button testID="profile-more-button" small variant="ghost" label="" icon="ellipsis-horizontal" onPress={() => setModTarget({ type: "user", id: u.id, userId: u.id, username: u.username })} />
+            </View>
           )}
         </Animated.View>
         {u.bio ? <TypewriterText id={`bio-${u.id}`} text={u.bio} style={styles.bio} /> : null}
@@ -150,8 +159,9 @@ export default function Profile() {
         params={params}
         header={header}
         bottomPad={insets.bottom + spacing.xl}
-        empty={{ icon: "albums", title: "Nothing here yet", text: isMe ? "Your posts will show up here. Drop your first one." : "This player hasn't posted here yet." }}
+        empty={{ icon: "albums", title: "Nothing here yet", text: isMe ? "Your posts will show up here. Drop your first one." : u.is_blocked ? "You blocked this player. Unblock to see their posts." : "This player hasn't posted here yet." }}
       />
+      <ModerationSheet target={modTarget} onClose={() => setModTarget(null)} />
     </View>
   );
 }

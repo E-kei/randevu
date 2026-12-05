@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, Share, Text, View } from "react-native";
+import { Platform, Pressable, Share, Text, View } from "react-native";
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSequence, withSpring } from "react-native-reanimated";
 import { useRouter } from "expo-router";
+import * as Linking from "expo-linking";
+import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { formatDistanceToNowStrict } from "date-fns";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
@@ -16,6 +18,8 @@ import { TypewriterText } from "@/src/components/TypewriterText";
 import { MediaView } from "@/src/components/MediaView";
 import { Avatar, Button, Tag } from "@/src/components/ui";
 import { useIsVisible } from "@/src/visibility";
+import { LatestComment, QuickReply } from "@/src/components/QuickReply";
+import { ModerationSheet } from "@/src/components/Sheet";
 
 export const ago = (iso: string) => formatDistanceToNowStrict(new Date(iso), { addSuffix: false }).replace(/ (\w)\w*$/, "$1");
 
@@ -65,6 +69,25 @@ export function LfgBlock({ post, isAuthor }: { post: Post; isAuthor: boolean }) 
   const [busy, setBusy] = useState(false);
   useEffect(() => setLfg(post.lfg!), [post.lfg]);
   const full = lfg.joined_count >= lfg.slots;
+  const [inviting, setInviting] = useState(false);
+  const invite = async () => {
+    setInviting(true);
+    try {
+      const { code } = await api<{ code: string }>(`/squads/${post.id}/invite`, { method: "POST" });
+      const url = Linking.createURL(`/invite/${code}`);
+      const message = `Join my ${post.game} squad on LobbyLink: "${post.title || "Squad"}"\n${url}\nInvite code: ${code}`;
+      if (Platform.OS === "web" && !(globalThis as any).navigator?.share) {
+        await Clipboard.setStringAsync(message);
+        toast("Invite link copied. Paste it to your friends!", { type: "success" });
+      } else {
+        await Share.share({ message });
+      }
+    } catch (e: any) {
+      if (e?.message) toast(e.message, { type: "error" });
+    } finally {
+      setInviting(false);
+    }
+  };
   const join = async () => {
     setBusy(true);
     try {
@@ -107,7 +130,16 @@ export function LfgBlock({ post, isAuthor }: { post: Post; isAuthor: boolean }) 
         )}
       </View>
       {(isAuthor || lfg.is_joined) && (
-        <Button testID={`lfg-chat-button-${post.id}`} small variant="secondary" icon="chatbubbles" label="Squad chat" onPress={() => router.push(`/squad/${post.id}`)} />
+        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+          <View style={{ flex: 1 }}>
+            <Button testID={`lfg-chat-button-${post.id}`} small variant="secondary" icon="chatbubbles" label="Squad chat" onPress={() => router.push(`/squad/${post.id}`)} />
+          </View>
+          {isAuthor ? (
+            <View style={{ flex: 1 }}>
+              <Button testID={`lfg-invite-button-${post.id}`} small variant="ghost" icon="link" label="Invite" loading={inviting} onPress={invite} />
+            </View>
+          ) : null}
+        </View>
       )}
     </View>
   );
@@ -154,6 +186,14 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
   const visible = useIsVisible(post.id);
   const open = () => !full && router.push(`/post/${post.id}`);
   const openGame = () => router.push({ pathname: "/game/[name]", params: { name: post.game } });
+  const [replying, setReplying] = useState(false);
+  const [commentCount, setCommentCount] = useState(post.comment_count);
+  const [latest, setLatest] = useState(post.latest_comment);
+  const [modTarget, setModTarget] = useState<{ type: "post"; id: string; userId: string; username: string } | null>(null);
+  useEffect(() => {
+    setCommentCount(post.comment_count);
+    setLatest(post.latest_comment);
+  }, [post.comment_count, post.latest_comment]);
 
   if (variant === "thread") {
     return (
@@ -185,7 +225,10 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
           <Pressable testID={`post-author-${post.id}`} onPress={() => router.push(`/user/${post.author.id}`)} style={styles.authorRow} hitSlop={6}>
             <Avatar name={post.author.username} color={post.author.avatar_color} size={36} />
             <View>
-              <Text style={styles.username}>@{post.author.username}</Text>
+              <Text style={styles.username}>
+                @{post.author.username}
+                {post.author.verified ? <Text style={styles.verified}> ✓</Text> : null}
+              </Text>
               <Text style={styles.meta}>
                 {ago(post.created_at)} ago
                 {post.game ? (
@@ -220,12 +263,20 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
         <MediaView post={post} />
         {post.lfg ? <LfgBlock post={post} isAuthor={post.author.id === user?.id} /> : null}
         {full && post.category === "help" && post.author.id === user?.id ? <SolvedButton post={post} /> : null}
+        {!full && latest ? <LatestComment username={latest.username} body={latest.body} /> : null}
         <View style={styles.actions}>
           <LikeButton post={post} />
-          <View style={styles.action} testID={`comment-count-${post.id}`}>
-            <Ionicons name="chatbubble-outline" size={19} color={colors.muted} />
-            <Text style={styles.actionText}>{post.comment_count}</Text>
-          </View>
+          <Pressable
+            testID={`comment-button-${post.id}`}
+            style={styles.action}
+            hitSlop={8}
+            onPress={() => (full ? router.setParams({ focus: "1" }) : setReplying((r) => !r))}
+          >
+            <Ionicons name={replying ? "chatbubble" : "chatbubble-outline"} size={19} color={replying ? colors.brandPrimary : colors.muted} />
+            <Text style={[styles.actionText, replying && { color: colors.brandPrimary }]} testID={`comment-count-${post.id}`}>
+              {commentCount}
+            </Text>
+          </Pressable>
           <Pressable
             testID={`share-button-${post.id}`}
             style={styles.action}
@@ -234,8 +285,24 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
           >
             <Ionicons name="share-social-outline" size={19} color={colors.muted} />
           </Pressable>
+          {post.author.id !== user?.id ? (
+            <Pressable testID={`post-more-button-${post.id}`} style={[styles.action, { marginLeft: "auto", minWidth: 36, justifyContent: "flex-end" }]} hitSlop={8} onPress={() => setModTarget({ type: "post", id: post.id, userId: post.author.id, username: post.author.username })}>
+              <Ionicons name="ellipsis-horizontal" size={19} color={colors.muted} />
+            </Pressable>
+          ) : null}
         </View>
+        {!full && replying ? (
+          <QuickReply
+            post={post}
+            onSent={(c) => {
+              setCommentCount((n) => n + 1);
+              setLatest({ username: c.author.username, body: c.body, created_at: c.created_at });
+              setReplying(false);
+            }}
+          />
+        ) : null}
       </PressableScale>
+      <ModerationSheet target={modTarget} onClose={() => setModTarget(null)} />
     </Animated.View>
   );
 }
@@ -262,6 +329,7 @@ const useStyles = makeStyles((c) => ({
   actionVertical: { flexDirection: "column", gap: 2, minHeight: 56 },
   tags: { flexDirection: "row", gap: spacing.xs, flexShrink: 0 },
   gameLink: { color: c.brandPrimary, fontFamily: fonts.bodyMedium },
+  verified: { color: c.brandPrimary, fontFamily: fonts.bodySemi },
   actionText: { fontFamily: fonts.displaySemi, fontSize: 16, color: c.muted },
   lfg: { marginTop: spacing.md, padding: spacing.md, borderRadius: radius.md, backgroundColor: c.surfaceTertiary, gap: spacing.md },
   lfgTags: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },

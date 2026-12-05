@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 
 import { api, BACKEND_URL, Category, getApiToken } from "@/src/api";
+import { useAuth } from "@/src/auth";
 import { CATEGORY_META, GAMES, PLATFORMS } from "@/src/games";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
@@ -35,6 +36,8 @@ export default function Compose() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const toast = useToast();
+  const { user } = useAuth();
+  const verified = !!user?.verified;
   const qc = useQueryClient();
   const params = useLocalSearchParams<{ category?: string; game?: string; help_type?: string }>();
   const [helpType, setHelpType] = useState<"guide" | "stuck">(params.help_type === "guide" ? "guide" : "stuck");
@@ -69,7 +72,7 @@ export default function Compose() {
         return;
       }
     }
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: category === "highlight" ? ["videos", "images"] : ["images", "videos"], quality: 0.8, videoMaxDuration: 180 });
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: !verified ? ["images"] : category === "highlight" ? ["videos", "images"] : ["images", "videos"], quality: 0.8, videoMaxDuration: 180 });
     if (res.canceled || !res.assets?.[0]) return;
     const a = res.assets[0];
     const isVideo = a.type === "video" || (a.mimeType ?? "").startsWith("video/");
@@ -214,10 +217,20 @@ export default function Compose() {
               <PressableScale testID="compose-upload-button" onPress={pickMedia} disabled={uploading} style={styles.upload}>
                 {uploading ? <ActivityIndicator color={colors.brandPrimary} /> : <Ionicons name="cloud-upload" size={26} color={colors.brandPrimary} />}
                 <Text style={styles.uploadText}>{uploading ? "Uploading…" : "Upload from phone"}</Text>
-                <Text style={styles.uploadHint}>Video clips or screenshots</Text>
+                <Text style={styles.uploadHint}>{verified ? "Video clips or screenshots" : "Screenshots (verify to add clips)"}</Text>
               </PressableScale>
             )}
-            {!media && (
+            {!media && !verified && (
+              <PressableScale testID="compose-verify-gate" onPress={() => router.push("/verify")} style={styles.gate}>
+                <Ionicons name="shield-half" size={22} color={colors.brandPrimary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.gateTitle}>Verify to post links & videos</Text>
+                  <Text style={styles.uploadHint}>Screenshots work now. Verify once with an email code to unlock clips and links.</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </PressableScale>
+            )}
+            {!media && verified && (
               <>
                 <Text style={[styles.label, { textAlign: "center" }]}>OR PASTE A LINK</Text>
                 <View style={styles.linkRow}>
@@ -261,4 +274,6 @@ const useStyles = makeStyles((c) => ({
   removeBtn: { position: "absolute", top: spacing.sm, right: spacing.sm, width: 36, height: 36, borderRadius: 18, backgroundColor: c.overlay, alignItems: "center", justifyContent: "center" },
   linkRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, height: 48, borderRadius: radius.md, backgroundColor: c.surfaceTertiary, borderWidth: 1, borderColor: c.border, paddingHorizontal: spacing.lg },
   linkInput: { flex: 1, color: c.onSurface, fontFamily: fonts.body, fontSize: 15, height: 48 },
+  gate: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg, borderRadius: radius.lg, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.brandTertiary, marginTop: spacing.sm },
+  gateTitle: { fontFamily: fonts.display, fontSize: 16, color: c.onSurface },
 }));

@@ -10,6 +10,7 @@ import { ErrorBoundary } from "@/src/components/error-boundary";
 import { queryClient } from "@/src/query-client";
 import { AuthProvider } from "@/src/auth";
 import { ToastProvider } from "@/src/toast";
+import { SettingsProvider } from "@/src/settings";
 import { useTheme } from "@/src/theme";
 
 // Disable logbox errors etc so that users can see the app
@@ -36,6 +37,7 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <KeyboardProvider>
             <AuthProvider>
+              <SettingsProvider>
               <ToastProvider>
                 {loaded ? (
                   <Stack screenOptions={{ headerShown: false, animation: "slide_from_right", contentStyle: { backgroundColor: colors.surface } }}>
@@ -50,6 +52,7 @@ export default function RootLayout() {
                   </View>
                 )}
               </ToastProvider>
+              </SettingsProvider>
             </AuthProvider>
           </KeyboardProvider>
         </QueryClientProvider>

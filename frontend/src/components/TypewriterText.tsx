@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { StyleProp, Text, TextStyle } from "react-native";
 
-import { useTheme } from "@/src/theme";
+import { typewriterPalette } from "@/src/theme";
+import { useSettings } from "@/src/settings";
 
-// Average adult reading pace ≈ 250 words/min × ~5 characters per word → 48ms per letter.
-const MS_PER_CHAR = 60000 / (250 * 5);
-const STEP = 2; // reveal 2 letters per tick (same pace, half the renders)
-const GLOW = 3; // newest letters glow neon
+// Reading pace 315 words/min × ~5 characters per word = 1575 letters/min → ~38ms per letter.
+const WPM = 315;
+const MS_PER_CHAR = 60000 / (WPM * 5);
+const STEP = 1; // one letter at a time
+const GLOW = 3; // newest letters glow in the chosen colour
 // Remember progress per text so recycled list rows don't restart.
 const progress = new Map<string, number>();
 
@@ -21,7 +23,8 @@ type Props = {
 };
 
 export function TypewriterText({ text, id, style, numberOfLines, testID, delay = 0, active = true }: Props) {
-  const { colors } = useTheme();
+  const { typewriterColor } = useSettings();
+  const glowColor = typewriterPalette[typewriterColor].color;
   const total = text.length;
   const key = id ?? text;
   const [shown, setShown] = useState(() => progress.get(key) ?? 0);
@@ -47,7 +50,7 @@ export function TypewriterText({ text, id, style, numberOfLines, testID, delay =
   return (
     <Text style={style} numberOfLines={numberOfLines} testID={testID} onLongPress={() => setShown(total)}>
       {before}
-      {leading ? <Text style={{ color: colors.brandPrimary }}>{leading}</Text> : null}
+      {leading ? <Text style={{ color: glowColor }}>{leading}</Text> : null}
       {rest ? <Text style={{ color: "transparent" }}>{rest}</Text> : null}
     </Text>
   );

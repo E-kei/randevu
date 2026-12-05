@@ -78,6 +78,11 @@ export default function Login() {
           <TextInput testID="auth-email-input" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="you@email.com" placeholderTextColor={colors.muted} style={styles.input} />
           <Text style={styles.label}>PASSWORD</Text>
           <TextInput testID="auth-password-input" value={password} onChangeText={setPassword} secureTextEntry placeholder={mode === "register" ? "At least 8 characters" : "••••••••"} placeholderTextColor={colors.muted} style={styles.input} />
+          {mode === "login" ? (
+            <Pressable testID="forgot-password-link" onPress={() => router.push({ pathname: "/forgot-password", params: { email } })} style={styles.forgot} hitSlop={6}>
+              <Text style={styles.forgotText}>Forgot password?</Text>
+            </Pressable>
+          ) : null}
 
           {mode === "register" && (
             <Animated.View entering={FadeInDown.delay(100)}>
@@ -127,4 +132,6 @@ const useStyles = makeStyles((c) => ({
   },
   games: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   error: { color: c.error, fontFamily: fonts.bodyMedium, fontSize: 14, marginVertical: spacing.sm },
+  forgot: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center" },
+  forgotText: { fontFamily: fonts.bodyMedium, fontSize: 14, color: c.brandPrimary },
 }));

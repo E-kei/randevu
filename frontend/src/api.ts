@@ -6,8 +6,8 @@ export const setApiToken = (t: string | null) => {
 };
 export const getApiToken = () => token;
 
-export type Author = { id: string; username: string; avatar_color: string; role?: string };
-export type Lfg = { platform: string; rank: string; slots: number; mic: boolean; joined_count: number; is_joined: boolean };
+export type Author = { id: string; username: string; avatar_color: string; role?: string; verified?: boolean };
+export type Lfg = { platform: string; rank: string; slots: number; mic: boolean; joined_count: number; is_joined: boolean; invite_code?: string };
 export type Category = "general" | "forum" | "highlight" | "esports" | "news" | "lfg" | "help";
 export type Activity = {
   id: string;
@@ -38,6 +38,7 @@ export type Post = {
   created_at: string;
   help_type: "guide" | "stuck" | null;
   solved: boolean;
+  latest_comment: { body: string; username: string; created_at: string } | null;
   author: Author;
   last_message?: Message | null;
 };
@@ -54,6 +55,8 @@ export type User = {
   following: number;
   posts: number;
   is_following: boolean;
+  verified: boolean;
+  is_blocked: boolean;
 };
 export type Comment = { id: string; post_id: string; body: string; created_at: string; author: Author };
 export type NewsItem = { id: string; title: string; summary: string; link: string; image: string | null; source: string; published_at: string };

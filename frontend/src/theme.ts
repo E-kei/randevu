@@ -82,6 +82,19 @@ export const fonts = {
 };
 
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 };
+
+// Typewriter glow colours users can pick in Settings ("standard" = brand neon).
+// Fixed literals: they must look identical in any scheme.
+export const typewriterPalette = {
+  standard: { label: "Standard", color: "#D4FF00" },
+  blue: { label: "Blue", color: "#38BDF8" },
+  red: { label: "Red", color: "#FF3B3B" },
+  white: { label: "White", color: "#FFFFFF" },
+  orange: { label: "Orange", color: "#FF9100" },
+  pink: { label: "Pink", color: "#FF4FA3" },
+  purple: { label: "Purple", color: "#B26BFF" },
+} as const;
+export type TypewriterColor = keyof typeof typewriterPalette;
 export const radius = { sm: 4, md: 8, lg: 12, pill: 999 };
 
 export const images = {

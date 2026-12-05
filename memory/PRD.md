@@ -38,3 +38,9 @@ Build a mobile app: a gaming based app that focuses on community building. Socia
 
 ## Pending (awaiting user answers)
 - Reading speed 315 wpm; password reset (email); 2FA gate for posting links/videos; typewriter colour setting (standard, blue, red, white, orange, pink, purple); comments on each post (quick reply from feed?)
+
+## Iteration 3 (2026-12)
+- Password reset + one-time email verification (Emergent managed Resend); unverified users can't post links/videos
+- Account deletion, report posts/users, block/unblock, admin moderation queue
+- Typewriter 315 wpm, 1 letter/step, glow colour picker (standard/blue/red/white/orange/pink/purple) in Settings
+- Quick reply from feed + latest comment preview; squad invite links (/invite/[code])
