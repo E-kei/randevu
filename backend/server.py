@@ -1230,9 +1230,10 @@ async def seed():
     admin_email = os.environ["ADMIN_EMAIL"].lower()
     admin = await db.users.find_one({"email": admin_email})
     if not admin:
-        admin = await create_user("RandevuAdmin", admin_email, os.environ["ADMIN_PASSWORD"], ["Valorant", "League of Legends"], role="admin", bio="Keeping the lobby clean.", verified=True)
-    elif not verify_pw(os.environ["ADMIN_PASSWORD"], admin["password_hash"]):
-        await db.users.update_one({"email": admin_email}, {"$set": {"password_hash": hash_pw(os.environ["ADMIN_PASSWORD"])}})
+        # Created once only; never overwritten, so a password changed on the live app sticks.
+        # If ADMIN_PASSWORD is missing, use a random one (reset it via "Forgot password" with ADMIN_EMAIL).
+        admin_pw = os.environ.get("ADMIN_PASSWORD") or secrets.token_urlsafe(24)
+        admin = await create_user("RandevuAdmin", admin_email, admin_pw, ["Valorant", "League of Legends"], role="admin", bio="Keeping the lobby clean.", verified=True)
     demo = await db.users.find_one({"email": "demo@randevu.gg"})
     if not demo:
         demo = await create_user("NeonViper", "demo@randevu.gg", "Demo@12345", ["Valorant", "Apex Legends", "Fortnite"], bio="Duelist main. Clutch or kick.", verified=True)
