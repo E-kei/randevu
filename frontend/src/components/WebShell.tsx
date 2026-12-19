@@ -80,7 +80,7 @@ function Sidebar() {
       {user ? (
         <View style={styles.me}>
           <Pressable style={styles.meRow} onPress={() => router.push(`/user/${user.id}`)} testID="sidebar-me">
-            <Avatar name={user.username} color={user.avatar_color} size={40} />
+            <Avatar name={user.username} color={user.avatar_color} photo={user.avatar_path} size={40} />
             <View style={{ flex: 1 }}>
               <Text style={styles.meName} numberOfLines={1}>{user.username}</Text>
               <Text style={styles.meSub} numberOfLines={1}>{user.games.slice(0, 2).join(" · ") || "Gamer"}</Text>

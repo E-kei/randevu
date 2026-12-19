@@ -17,7 +17,10 @@ import { FeedList } from "@/src/components/FeedList";
 import { PressableScale } from "@/src/components/PressableScale";
 import { Avatar, Button, Segmented, Tag } from "@/src/components/ui";
 import { TypewriterText } from "@/src/components/TypewriterText";
-import { ModerationSheet } from "@/src/components/Sheet";
+import { ModerationSheet, Sheet } from "@/src/components/Sheet";
+import { BadgeIcon, BadgePill } from "@/src/components/Badge";
+import { BADGES } from "@/src/badges";
+import { pickAndUploadSquareImage } from "@/src/pickImage";
 
 export default function Profile() {
   const styles = useStyles();
@@ -26,13 +29,50 @@ export default function Profile() {
   const router = useRouter();
   const toast = useToast();
   const qc = useQueryClient();
-  const { user: me } = useAuth();
+  const { user: me, setUser } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [tab, setTab] = useState("all");
   const [busy, setBusy] = useState(false);
   const [modTarget, setModTarget] = useState<{ type: "user"; id: string; userId: string; username: string } | null>(null);
   const q = useQuery({ queryKey: ["user", id], queryFn: () => api<User>(`/users/${id}`) });
   const isMe = me?.id === id;
+  const isAdmin = me?.role === "admin";
+  const [manage, setManage] = useState(false);
+  const [badgeBusy, setBadgeBusy] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+
+  const changePhoto = async () => {
+    if (!isMe) return;
+    setPhotoBusy(true);
+    try {
+      const path = await pickAndUploadSquareImage(toast, "Allow photo access to set a profile picture");
+      if (!path) return;
+      const nu = await api<User>("/users/me", { method: "PUT", body: { avatar_path: path } });
+      setUser(nu);
+      qc.setQueryData(["user", id], nu);
+      qc.invalidateQueries({ queryKey: ["posts"] });
+      toast("Profile picture updated", { type: "success" });
+    } catch (e: any) {
+      toast(e.message ?? "Upload failed", { type: "error" });
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const toggleBadge = async (badge: string, award: boolean) => {
+    setBadgeBusy(badge);
+    try {
+      const nu = await api<User>(`/admin/users/${id}/badges`, { method: "POST", body: { badge, award } });
+      qc.setQueryData(["user", id], nu);
+      qc.invalidateQueries({ queryKey: ["posts"] });
+      if (isMe) setUser(nu);
+      Haptics.selectionAsync().catch(() => {});
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+    } finally {
+      setBadgeBusy(null);
+    }
+  };
 
   const unblock = async () => {
     try {
@@ -72,14 +112,23 @@ export default function Profile() {
         </PressableScale>
       </View>
       <View style={styles.info}>
-        <Animated.View entering={ZoomIn.springify()} style={styles.avatarRing}>
-          <Avatar name={u.username} color={u.avatar_color} size={84} />
+        <Animated.View entering={ZoomIn.springify()}>
+          <PressableScale testID="profile-avatar" disabled={!isMe || photoBusy} onPress={changePhoto} style={styles.avatarRing} accessibilityLabel={isMe ? "Change profile picture" : undefined}>
+            <Avatar name={u.username} color={u.avatar_color} photo={u.avatar_path} size={84} />
+            {isMe ? (
+              <View style={styles.camera}>
+                {photoBusy ? <ActivityIndicator size="small" color={colors.onBrandPrimary} /> : <Ionicons name="camera" size={14} color={colors.onBrandPrimary} />}
+              </View>
+            ) : null}
+          </PressableScale>
         </Animated.View>
         <Animated.View entering={FadeInDown.delay(100)} style={styles.nameRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.name} testID="profile-username">
               @{u.username}
               {u.verified ? <Text style={{ color: colors.brandPrimary }}> ✓</Text> : null}
+              {u.featured_badge ? <Text> </Text> : null}
+              <BadgeIcon id={u.featured_badge} size={22} testID="profile-featured-badge" />
             </Text>
             {u.role === "admin" ? <Tag label="ADMIN" icon="shield-checkmark" /> : null}
           </View>
@@ -97,6 +146,16 @@ export default function Profile() {
             </View>
           )}
         </Animated.View>
+        {u.badges.length > 0 || isAdmin ? (
+          <View style={styles.badges} testID="profile-badges">
+            {u.badges.map((b) => (
+              <BadgePill key={b} id={b} testID={`profile-badge-${b}`} selected={b === u.featured_badge} />
+            ))}
+            {isAdmin ? (
+              <Button testID="profile-manage-badges" small variant="ghost" icon="ribbon-outline" label="Manage badges" onPress={() => setManage(true)} />
+            ) : null}
+          </View>
+        ) : null}
         {u.bio ? <TypewriterText id={`bio-${u.id}`} text={u.bio} style={styles.bio} /> : null}
         <Animated.View entering={FadeInDown.delay(200)} style={styles.stats}>
           {[
@@ -162,6 +221,21 @@ export default function Profile() {
         empty={{ icon: "albums", title: "Nothing here yet", text: isMe ? "Your posts will show up here. Drop your first one." : u.is_blocked ? "You blocked this player. Unblock to see their posts." : "This player hasn't posted here yet." }}
       />
       <ModerationSheet target={modTarget} onClose={() => setModTarget(null)} />
+      {isAdmin ? (
+        <Sheet visible={manage} onClose={() => setManage(false)} title={`Badges for @${u.username}`} testID="manage-badges-sheet">
+          <Text style={styles.sheetHint}>Tap to award or remove. The player gets a notification and can pick which badge shows beside their name.</Text>
+          <View style={styles.badges}>
+            {BADGES.map((b) => {
+              const has = u.badges.includes(b.id);
+              return (
+                <View key={b.id} style={badgeBusy === b.id ? { opacity: 0.5 } : undefined}>
+                  <BadgePill id={b.id} selected={has} dim={!has} testID={`award-badge-${b.id}`} onPress={() => !badgeBusy && toggleBadge(b.id, !has)} />
+                </View>
+              );
+            })}
+          </View>
+        </Sheet>
+      ) : null}
     </View>
   );
 }
@@ -181,4 +255,7 @@ const useStyles = makeStyles((c) => ({
   statNum: { fontFamily: fonts.display, fontSize: 26, color: c.brandPrimary, lineHeight: 28 },
   statLabel: { fontFamily: fonts.display, fontSize: 11, letterSpacing: 1.5, color: c.muted },
   games: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md },
+  badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm, marginTop: spacing.sm },
+  camera: { position: "absolute", right: 2, bottom: 2, width: 28, height: 28, borderRadius: 14, backgroundColor: c.brandPrimary, borderWidth: 2, borderColor: c.surface, alignItems: "center", justifyContent: "center" },
+  sheetHint: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: c.onSurfaceSecondary, marginBottom: spacing.md },
 }));

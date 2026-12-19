@@ -67,7 +67,7 @@ export default function Invite() {
               {p.title || "Squad"}
             </Text>
             <View style={styles.leader}>
-              <Avatar name={p.author.username} color={p.author.avatar_color} size={28} />
+              <Avatar name={p.author.username} color={p.author.avatar_color} photo={p.author.avatar_path} size={28} />
               <Text style={styles.sub}>@{p.author.username} invited you</Text>
             </View>
             <View style={styles.tags}>

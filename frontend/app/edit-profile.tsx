@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,7 +10,9 @@ import { useAuth } from "@/src/auth";
 import { GAMES, PLATFORMS } from "@/src/games";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
-import { Button, Chip, StackHeader } from "@/src/components/ui";
+import { Avatar, Button, Chip, StackHeader } from "@/src/components/ui";
+import { BadgePill } from "@/src/components/Badge";
+import { pickAndUploadSquareImage } from "@/src/pickImage";
 
 export default function EditProfile() {
   const styles = useStyles();
@@ -24,12 +26,28 @@ export default function EditProfile() {
   const [games, setGames] = useState<string[]>(user?.games ?? []);
   const [platforms, setPlatforms] = useState<string[]>(user?.platforms ?? []);
   const [busy, setBusy] = useState(false);
+  const [photo, setPhoto] = useState<string | null>(user?.avatar_path ?? null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [badge, setBadge] = useState<string | null>(user?.featured_badge ?? null);
+  const owned = user?.badges ?? [];
+
+  const pickPhoto = async () => {
+    setPhotoBusy(true);
+    try {
+      const path = await pickAndUploadSquareImage(toast, "Allow photo access to set a profile picture");
+      if (path) setPhoto(path);
+    } catch (e: any) {
+      toast(e.message ?? "Upload failed", { type: "error" });
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
   const toggle = (list: string[], set: (v: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
   const save = async () => {
     setBusy(true);
     try {
-      const u = await api<User>("/users/me", { method: "PUT", body: { bio, games, platforms } });
+      const u = await api<User>("/users/me", { method: "PUT", body: { bio, games, platforms, avatar_path: photo ?? "", featured_badge: badge ?? "" } });
       setUser(u);
       qc.invalidateQueries({ queryKey: ["user"] });
       qc.invalidateQueries({ queryKey: ["posts"] });
@@ -46,6 +64,25 @@ export default function EditProfile() {
     <View style={styles.root}>
       <StackHeader title="Edit profile" />
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xl, gap: spacing.sm }}>
+        <Text style={styles.label}>PROFILE PICTURE</Text>
+        <View style={styles.photoRow}>
+          {user ? <Avatar testID="edit-avatar-preview" name={user.username} color={user.avatar_color} photo={photo} size={72} /> : null}
+          <View style={{ flex: 1, gap: spacing.sm }}>
+            <Button testID="edit-photo-button" small variant="secondary" icon="image-outline" label={photo ? "Change photo" : "Upload photo"} loading={photoBusy} onPress={pickPhoto} />
+            {photo ? <Button testID="edit-photo-remove" small variant="ghost" icon="trash-outline" label="Use letters instead" onPress={() => setPhoto(null)} /> : null}
+          </View>
+          {photoBusy ? <ActivityIndicator color={colors.brandPrimary} /> : null}
+        </View>
+        <Text style={styles.label}>BADGE BESIDE YOUR NAME</Text>
+        {owned.length ? (
+          <View style={styles.wrap} testID="edit-badge-picker">
+            {owned.map((b) => (
+              <BadgePill key={b} id={b} testID={`edit-badge-${b}`} selected={badge === b} onPress={() => setBadge(badge === b ? null : b)} />
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.hint} testID="edit-no-badges">You don't have any badges yet. Admins award badges like Pro Player, Streamer and Coach.</Text>
+        )}
         <Text style={styles.label}>BIO</Text>
         <TextInput testID="edit-bio-input" value={bio} onChangeText={setBio} maxLength={200} multiline placeholder="Main, rank, vibe…" placeholderTextColor={colors.muted} style={styles.input} />
         <Text style={styles.label}>YOUR GAMES · SHAPES YOUR FOR YOU FEED</Text>
@@ -73,4 +110,6 @@ const useStyles = makeStyles((c) => ({
   label: { fontFamily: fonts.display, fontSize: 12, letterSpacing: 1.5, color: c.muted, marginTop: spacing.md },
   input: { minHeight: 90, borderRadius: radius.md, backgroundColor: c.surfaceTertiary, borderWidth: 1, borderColor: c.border, padding: spacing.lg, color: c.onSurface, fontFamily: fonts.body, fontSize: 15, textAlignVertical: "top" },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  photoRow: { flexDirection: "row", alignItems: "center", gap: spacing.lg },
+  hint: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: c.muted },
 }));

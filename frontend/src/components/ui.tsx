@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@/src/components/Icon";
+import { Image } from "expo-image";
+import { mediaUrl } from "@/src/api";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { sz, useScale } from "@/src/scale";
@@ -21,9 +23,22 @@ import { TypewriterText } from "@/src/components/TypewriterText";
 
 export const haptic = () => Haptics.selectionAsync().catch(() => {});
 
-export function Avatar({ name, color, size: base = 40, testID }: { name: string; color: string; size?: number; testID?: string }) {
+export function Avatar({ name, color, photo, size: base = 40, testID }: { name: string; color: string; photo?: string | null; size?: number; testID?: string }) {
   const { colors } = useTheme();
   const size = base * useScale();
+  if (photo) {
+    return (
+      <Image
+        testID={testID}
+        source={{ uri: mediaUrl(photo) }}
+        style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color }}
+        contentFit="cover"
+        transition={200}
+        cachePolicy="memory-disk"
+        accessibilityLabel={`${name} profile picture`}
+      />
+    );
+  }
   return (
     <View testID={testID} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color, alignItems: "center", justifyContent: "center" }}>
       <Text style={{ fontFamily: fonts.display, fontSize: size * 0.42, color: colors.onBrandPrimary }}>{name.slice(0, 2).toUpperCase()}</Text>

@@ -155,7 +155,7 @@ export default function Settings() {
 
       <Sheet visible={deleting} onClose={() => { setDeleting(false); setPassword(""); setDeleteError(""); }} title="Delete your account?" testID="delete-account-sheet">
         <Text style={styles.warn}>This permanently deletes your profile, posts, clips, comments, squads and messages. It can&apos;t be undone.</Text>
-        <TextInput testID="delete-password-input" value={password} onChangeText={setPassword} secureTextEntry placeholder="Enter your password to confirm" placeholderTextColor={colors.muted} style={styles.input} />
+        <TextInput testID="delete-password-input" value={password} onChangeText={setPassword} secureTextEntry={user?.has_password !== false} autoCapitalize="characters" placeholder={user?.has_password === false ? "Type DELETE to confirm" : "Enter your password to confirm"} placeholderTextColor={colors.muted} style={styles.input} />
         {deleteError ? (
           <Text style={styles.sheetError} testID="delete-error">
             {deleteError}

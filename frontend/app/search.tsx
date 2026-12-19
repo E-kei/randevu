@@ -11,6 +11,8 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { PostCard } from "@/src/components/PostCard";
 import { PressableScale } from "@/src/components/PressableScale";
 import { Avatar, Chip, EmptyState } from "@/src/components/ui";
+import { BadgeIcon } from "@/src/components/Badge";
+
 
 type Results = { users: User[]; posts: Post[] };
 
@@ -112,9 +114,9 @@ export default function Search() {
             <Text style={styles.section}>PLAYERS</Text>
             {users.map((u) => (
               <Pressable key={u.id} testID={`search-user-${u.id}`} onPress={() => router.push(`/user/${u.id}`)} style={({ pressed }) => [styles.userRow, pressed && { backgroundColor: colors.surfaceSecondary }]}>
-                <Avatar name={u.username} color={u.avatar_color} size={44} />
+                <Avatar name={u.username} color={u.avatar_color} photo={u.avatar_path} size={44} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.userName} numberOfLines={1}>@{u.username}</Text>
+                  <Text style={styles.userName} numberOfLines={1}>@{u.username} <BadgeIcon id={u.featured_badge} /></Text>
                   <Text style={styles.userSub} numberOfLines={1}>
                     {u.followers} followers{u.games.length ? ` · ${u.games.slice(0, 2).join(", ")}` : ""}
                   </Text>

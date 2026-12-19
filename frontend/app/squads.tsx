@@ -11,6 +11,7 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { ago } from "@/src/components/PostCard";
 import { PressableScale } from "@/src/components/PressableScale";
 import { Button, EmptyState, StackHeader, Tag } from "@/src/components/ui";
+import { SquadLogo } from "@/src/components/SquadLogo";
 
 export default function MySquads() {
   const styles = useStyles();
@@ -44,9 +45,7 @@ export default function MySquads() {
         renderItem={({ item, index }) => (
           <Animated.View entering={FadeInDown.delay(Math.min(index, 8) * 60).springify().damping(18)}>
             <PressableScale testID={`squad-row-${item.id}`} scaleTo={0.98} onPress={() => router.push(`/squad/${item.id}`)} style={styles.card}>
-              <View style={styles.icon}>
-                <Ionicons name="people" size={22} color={colors.brandPrimary} />
-              </View>
+              <SquadLogo path={item.squad_logo_path} size={48} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.game}>{item.game.toUpperCase()}</Text>
                 <Text style={styles.title} numberOfLines={1}>

@@ -14,6 +14,19 @@ import { SettingsProvider } from "@/src/settings";
 import { useTheme } from "@/src/theme";
 import { WebShell } from "@/src/components/WebShell";
 import { GuestGate } from "@/src/components/GuestGate";
+import { PushManager } from "@/src/components/PushManager";
+import { Platform } from "react-native";
+import * as Notifications from "expo-notifications";
+
+// Push: foreground display + Android channel at module scope, before any push arrives.
+if (Platform.OS !== "web") {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({ shouldShowAlert: true, shouldPlaySound: true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
+  });
+}
+if (Platform.OS === "android") {
+  Notifications.setNotificationChannelAsync("default", { name: "Default", importance: Notifications.AndroidImportance.MAX, sound: "default" }).catch(() => {});
+}
 
 // Disable logbox errors etc so that users can see the app
 // and agent works as expected.
@@ -44,6 +57,7 @@ export default function RootLayout() {
                 {loaded ? (
                   <WebShell>
                     <GuestGate />
+                    <PushManager />
                     <Stack screenOptions={{ headerShown: false, animation: "slide_from_right", contentStyle: { backgroundColor: colors.surface } }}>
                       <Stack.Screen name="index" options={{ animation: "fade" }} />
                       <Stack.Screen name="login" options={{ animation: "fade" }} />

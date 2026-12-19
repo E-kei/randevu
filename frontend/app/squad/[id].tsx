@@ -14,6 +14,9 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
 import { ago } from "@/src/components/PostCard";
 import { Avatar, Button, StackHeader } from "@/src/components/ui";
+import { BadgeIcon } from "@/src/components/Badge";
+import { SquadLogo } from "@/src/components/SquadLogo";
+import { pickAndUploadSquareImage } from "@/src/pickImage";
 
 export default function SquadChatScreen() {
   const styles = useStyles();
@@ -26,6 +29,7 @@ export default function SquadChatScreen() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const list = useRef<FlatList>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
   const q = useQuery({ queryKey: ["squad-chat", id], queryFn: () => api<SquadChat>(`/squads/${id}/messages`), refetchInterval: 3000 });
 
   const send = async () => {
@@ -41,6 +45,21 @@ export default function SquadChatScreen() {
       toast(e.message, { type: "error" });
     } finally {
       setSending(false);
+    }
+  };
+
+  const changeLogo = async () => {
+    setLogoBusy(true);
+    try {
+      const path = await pickAndUploadSquareImage(toast, "Allow photo access to set a squad logo");
+      if (!path) return;
+      await api(`/squads/${id}/logo`, { method: "PUT", body: { path } });
+      await q.refetch();
+      toast("Squad logo updated", { type: "success" });
+    } catch (e: any) {
+      toast(e.message ?? "Upload failed", { type: "error" });
+    } finally {
+      setLogoBusy(false);
     }
   };
 
@@ -64,10 +83,26 @@ export default function SquadChatScreen() {
     <View style={styles.root}>
       <StackHeader title={data?.title ?? "Squad chat"} right={<Pressable testID="squad-chat-info" onPress={() => router.push(`/post/${id}`)} style={styles.info}><Ionicons name="information-circle-outline" size={22} color={colors.onSurface} /></Pressable>} />
       {data ? (
+        <View style={styles.logoBar}>
+          <Pressable testID="squad-logo-button" disabled={data.leader_id !== user?.id || logoBusy} onPress={changeLogo} style={styles.logoPress}>
+            <SquadLogo path={data.logo_path} size={48} />
+            {data.leader_id === user?.id ? (
+              <View style={styles.logoEdit}>
+                {logoBusy ? <ActivityIndicator size="small" color={colors.onBrandPrimary} /> : <Ionicons name="camera" size={12} color={colors.onBrandPrimary} />}
+              </View>
+            ) : null}
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.logoTitle} numberOfLines={1}>{data.title}</Text>
+            <Text style={styles.logoSub}>{data.leader_id === user?.id ? (data.logo_path ? "Tap the logo to change it" : "Tap to add a squad logo") : `${data.members.length} members`}</Text>
+          </View>
+        </View>
+      ) : null}
+      {data ? (
         <View style={styles.members} testID="squad-members">
           {data.members.map((m) => (
             <Pressable key={m.id} onPress={() => router.push(`/user/${m.id}`)} style={styles.member}>
-              <Avatar name={m.username} color={m.avatar_color} size={32} />
+              <Avatar name={m.username} color={m.avatar_color} photo={m.avatar_path} size={32} />
               <Text style={styles.memberName} numberOfLines={1}>
                 {m.id === data.leader_id ? "★ " : ""}
                 {m.username}
@@ -92,9 +127,9 @@ export default function SquadChatScreen() {
               const mine = item.author_id === user?.id;
               return (
                 <Animated.View entering={FadeInDown.springify().damping(18)} style={[styles.msgRow, mine && { justifyContent: "flex-end" }]} testID={`squad-message-${item.id}`}>
-                  {!mine ? <Avatar name={item.author.username} color={item.author.avatar_color} size={28} /> : null}
+                  {!mine ? <Avatar name={item.author.username} color={item.author.avatar_color} photo={item.author.avatar_path} size={28} /> : null}
                   <View style={[styles.bubble, mine ? styles.mine : styles.theirs]}>
-                    {!mine ? <Text style={styles.msgAuthor}>{item.author.username}</Text> : null}
+                    {!mine ? <Text style={styles.msgAuthor}>{item.author.username} <BadgeIcon id={item.author.badge} size={11} /></Text> : null}
                     <Text style={[styles.msgText, mine && { color: colors.onBrandPrimary }]}>{item.body}</Text>
                     <Text style={[styles.msgTime, mine && { color: colors.onBrandPrimary }]}>{ago(item.created_at)}</Text>
                   </View>
@@ -130,6 +165,11 @@ const useStyles = makeStyles((c) => ({
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md, padding: spacing.xxl },
   locked: { fontFamily: fonts.bodyMedium, color: c.onSurfaceSecondary, textAlign: "center" },
   info: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  logoBar: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  logoPress: { width: 52, height: 52, alignItems: "center", justifyContent: "center" },
+  logoEdit: { position: "absolute", right: 0, bottom: 0, width: 22, height: 22, borderRadius: 11, backgroundColor: c.brandPrimary, borderWidth: 2, borderColor: c.surface, alignItems: "center", justifyContent: "center" },
+  logoTitle: { fontFamily: fonts.display, fontSize: 18, color: c.onSurface },
+  logoSub: { fontFamily: fonts.body, fontSize: 12, color: c.muted },
   members: { flexDirection: "row", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: c.divider },
   member: { alignItems: "center", gap: 2, width: 56 },
   memberName: { fontFamily: fonts.body, fontSize: 11, color: c.muted },

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@/src/components/Icon";
 
 import { Activity, api } from "@/src/api";
+import { useAuth } from "@/src/auth";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { ago } from "@/src/components/PostCard";
 import { PressableScale } from "@/src/components/PressableScale";
@@ -18,6 +19,7 @@ const META: Record<Activity["type"], { icon: string; verb: string }> = {
   follow: { icon: "person-add", verb: "started following you" },
   join: { icon: "people", verb: "joined your squad" },
   message: { icon: "chatbubbles", verb: "messaged in" },
+  badge: { icon: "ribbon", verb: "awarded you a badge" },
 };
 
 export default function ActivityScreen() {
@@ -26,6 +28,7 @@ export default function ActivityScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
+  const { user } = useAuth();
   const q = useQuery({ queryKey: ["activity"], queryFn: () => api<Activity[]>("/activity") });
 
   useEffect(() => {
@@ -36,6 +39,7 @@ export default function ActivityScreen() {
 
   const open = (a: Activity) => {
     if (a.type === "follow") router.push(`/user/${a.actor.id}`);
+    else if (a.type === "badge" && user) router.push(`/user/${user.id}`);
     else if (a.type === "message" && a.post_id) router.push(`/squad/${a.post_id}`);
     else if (a.post_id) router.push(`/post/${a.post_id}`);
   };
@@ -62,7 +66,7 @@ export default function ActivityScreen() {
             <Animated.View entering={FadeInDown.delay(Math.min(index, 10) * 40).springify().damping(18)}>
               <PressableScale testID={`activity-item-${item.id}`} scaleTo={0.98} onPress={() => open(item)} style={[styles.row, !item.read && styles.unread]}>
                 <View>
-                  <Avatar name={item.actor.username} color={item.actor.avatar_color} size={42} />
+                  <Avatar name={item.actor.username} color={item.actor.avatar_color} photo={item.actor.avatar_path} size={42} />
                   <View style={styles.badge}>
                     <Ionicons name={m.icon as any} size={11} color={colors.onBrandPrimary} />
                   </View>
@@ -72,7 +76,11 @@ export default function ActivityScreen() {
                     <Text style={styles.actor}>@{item.actor.username}</Text> {m.verb}
                     {item.post_title && item.type !== "like" && item.type !== "follow" && item.type !== "join" ? <Text style={styles.post}> {item.post_title}</Text> : null}
                   </Text>
-                  {item.text ? (
+                  {item.type === "badge" ? (
+                    <Text style={[styles.snippet, { color: colors.brandPrimary }]} numberOfLines={1}>
+                      {item.text}
+                    </Text>
+                  ) : item.text ? (
                     <Text style={styles.snippet} numberOfLines={1}>
                       “{item.text}”
                     </Text>

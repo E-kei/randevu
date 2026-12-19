@@ -13,6 +13,8 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
 import { ago, PostCard } from "@/src/components/PostCard";
 import { Avatar, StackHeader } from "@/src/components/ui";
+import { BadgeIcon } from "@/src/components/Badge";
+
 import { TypewriterText } from "@/src/components/TypewriterText";
 
 export default function PostDetail() {
@@ -101,11 +103,11 @@ export default function PostDetail() {
             renderItem={({ item, index }) => (
               <Animated.View entering={FadeInDown.delay(Math.min(index, 8) * 50)} style={styles.comment} testID={`comment-${item.id}`}>
                 <Pressable onPress={() => router.push(`/user/${item.author.id}`)}>
-                  <Avatar name={item.author.username} color={item.author.avatar_color} size={32} />
+                  <Avatar name={item.author.username} color={item.author.avatar_color} photo={item.author.avatar_path} size={32} />
                 </Pressable>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.cAuthor}>
-                    @{item.author.username} <Text style={styles.cTime}>· {ago(item.created_at)}</Text>
+                    @{item.author.username} <BadgeIcon id={item.author.badge} size={12} /> <Text style={styles.cTime}>· {ago(item.created_at)}</Text>
                   </Text>
                   <TypewriterText id={item.id} text={item.body} style={styles.cBody} />
                 </View>

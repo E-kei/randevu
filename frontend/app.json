@@ -11,13 +11,14 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.emergent.lobbylink.xgjzb2",
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "Share clips and screenshots with your squad"
+        "NSPhotoLibraryUsageDescription": "Share clips and set your profile picture",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#000000"
+        "backgroundColor": "#00030C"
       },
       "package": "com.emergent.lobbylink.xgjzb2"
     },
@@ -32,9 +33,9 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-image.png",
-          "imageWidth": 200,
+          "imageWidth": 180,
           "resizeMode": "contain",
-          "backgroundColor": "#000000"
+          "backgroundColor": "#00030C"
         }
       ],
       "expo-font",
@@ -47,12 +48,15 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Share clips and screenshots with your squad"
+          "photosPermission": "Share clips and set your profile picture"
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "backgroundColor": "#00030C",
+    "description": "Randevu: find your squad, share your clips, and follow gaming and esports news."
   }
 }

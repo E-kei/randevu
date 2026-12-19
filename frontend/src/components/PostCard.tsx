@@ -18,6 +18,9 @@ import { PressableScale } from "@/src/components/PressableScale";
 import { TypewriterText } from "@/src/components/TypewriterText";
 import { MediaView } from "@/src/components/MediaView";
 import { Avatar, Button, Tag } from "@/src/components/ui";
+import { BadgeIcon } from "@/src/components/Badge";
+import { SquadLogo } from "@/src/components/SquadLogo";
+
 import { useIsVisible } from "@/src/visibility";
 import { LatestComment, QuickReply } from "@/src/components/QuickReply";
 import { ModerationSheet } from "@/src/components/Sheet";
@@ -110,11 +113,14 @@ export function LfgBlock({ post, isAuthor }: { post: Post; isAuthor: boolean }) 
         <Tag label={lfg.mic ? "MIC ON" : "NO MIC"} icon={lfg.mic ? "mic" : "mic-off"} />
       </View>
       <View style={styles.lfgRow}>
-        <View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+          <SquadLogo path={post.squad_logo_path} size={44} testID={`lfg-logo-${post.id}`} />
+          <View>
           <Text style={styles.slots} testID={`lfg-slots-${post.id}`}>
             {lfg.joined_count}/{lfg.slots}
           </Text>
           <Text style={styles.slotsLabel}>SQUAD FILLED</Text>
+          </View>
         </View>
         {isAuthor ? (
           <Tag label="YOUR SQUAD" icon="star" />
@@ -224,11 +230,13 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
       <PressableScale testID={`post-card-${post.id}`} scaleTo={full ? 1 : 0.985} onPress={open} style={[styles.card, full && styles.cardFull]}>
         <View style={styles.head}>
           <Pressable testID={`post-author-${post.id}`} onPress={() => router.push(`/user/${post.author.id}`)} style={styles.authorRow} hitSlop={6}>
-            <Avatar name={post.author.username} color={post.author.avatar_color} size={36} />
+            <Avatar name={post.author.username} color={post.author.avatar_color} photo={post.author.avatar_path} size={36} />
             <View>
               <Text style={styles.username}>
                 @{post.author.username}
                 {post.author.verified ? <Text style={styles.verified}> ✓</Text> : null}
+                {post.author.badge ? <Text> </Text> : null}
+                <BadgeIcon id={post.author.badge} testID={`post-badge-${post.id}`} />
               </Text>
               <Text style={styles.meta}>
                 {ago(post.created_at)} ago

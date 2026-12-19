@@ -52,3 +52,10 @@ Build a mobile app: a gaming based app that focuses on community building. Socia
 - Search (/search): players, posts, games; icon on Home header, sidebar item, desktop search box
 - Custom domain: connect randevu.com after publishing (user must own the domain)
 - Display size (phone app only): global scale (src/scale.ts) default 100% (reverted from 50%), options 50/75/100% in Settings; makeStyles, spacing/radius tokens, Ionicons wrapper (src/components/Icon.tsx), Avatar and Logo all scale. Website stays 100%.
+
+## Iteration 5
+- Profile pictures (upload/crop square, replace letter avatar everywhere); squad logos (leader sets from squad chat header; shown in squad chat, My Squads, LFG cards)
+- Admin badges: catalog of 8; admin awards/removes from profile "Manage badges"; user picks one featured badge in Edit profile, shown beside name on posts, comments, reels, chat, search, profile
+- Publishing prep: AI-designed neon "R" app icon, adaptive icon, splash, favicon; app.json description, permission texts, encryption flag
+- Google sign-in (Emergent managed) alongside email/password; same email = same account
+- Push notifications (Emergent relay) for likes, replies, follows, squad joins, squad messages, badges; tap opens the screen. Works only on published iOS/Android builds

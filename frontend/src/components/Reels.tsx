@@ -16,6 +16,8 @@ import { youtubeId } from "@/src/components/MediaView";
 import { LikeButton } from "@/src/components/PostCard";
 import { TypewriterText } from "@/src/components/TypewriterText";
 import { Avatar, Button, EmptyState } from "@/src/components/ui";
+import { BadgeIcon } from "@/src/components/Badge";
+
 
 const PAGE = 10;
 
@@ -73,8 +75,9 @@ function Reel({ post, height, active, muted, bottomPad, onToggleMute }: { post: 
       {active && (
         <Animated.View entering={FadeInDown.springify().damping(18)} style={[styles.info, { paddingBottom: bottomPad + spacing.lg }]}>
           <Pressable testID={`reel-author-${post.id}`} style={styles.authorRow} onPress={() => router.push(`/user/${post.author.id}`)}>
-            <Avatar name={post.author.username} color={post.author.avatar_color} size={36} />
+            <Avatar name={post.author.username} color={post.author.avatar_color} photo={post.author.avatar_path} size={36} />
             <Text style={styles.author}>@{post.author.username}</Text>
+            <BadgeIcon id={post.author.badge} size={16} />
           </Pressable>
           {post.game ? (
             <Text style={styles.game} onPress={() => router.push({ pathname: "/game/[name]", params: { name: post.game } })}>

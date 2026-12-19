@@ -84,7 +84,7 @@ export default function Home() {
             ) : null}
             {user ? (
               <PressableScale testID="home-profile-button" onPress={() => router.push(`/user/${user.id}`)}>
-                <Avatar name={user.username} color={user.avatar_color} size={38} />
+                <Avatar name={user.username} color={user.avatar_color} photo={user.avatar_path} size={38} />
               </PressableScale>
             ) : (
               <PressableScale testID="home-signin-button" onPress={() => router.push("/login")} style={styles.signIn}>

@@ -161,3 +161,61 @@ backend_search_update:
         -working: "NA"
         -agent: "main"
         -comment: "Returns {users, posts}. q<2 chars -> empty lists. Case-insensitive, regex-escaped match on username / post title, body, game. Max 10 users, 30 posts newest first. Guest allowed (optional_user). Signed-in: blocked users excluded from both lists, liked/is_following flags set."
+
+backend_badges_avatars_logos:
+  - task: "Profile pictures, squad logos, admin badges"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "testing"
+        -comment: "57/57 checks passed (/app/avatar_badge_test.py). GET /badges (8). Admin award -> badges+auto featured+'badge' notification in /activity; non-admin 403, no token 401, unknown badge 400, unknown user 404; revoke featured clears featured_badge. PUT /users/me featured_badge owned OK / not owned 400 / '' clears. Upload png; avatar_path own OK, other user's file 400, '' clears; author cards (posts, /posts/{id}, comments list, squad messages+members, send_message) include avatar_path+badge. Guest /files: avatar & squad logo 200, unattached 401. Squad logo: leader 200, post.squad_logo_path, messages.logo_path, squads/mine; non-leader 403, non-lfg 404, other's file 400, '' clears. Regression login/posts(new/foryou/top)/search OK. Minor: POST /posts/{id}/comments response author lacks avatar_path/badge (only id/username/avatar_color); GET comments is correct. TEST_ users/posts cleaned; uploaded file records remain (no delete endpoint)."
+
+agent_communication:
+    -agent: "testing"
+    -message: "Badges/avatars/squad logos backend all passed (57/57). Only minor: add_comment response author card is not the full author_card."
+
+  - task: "Profile pictures, squad logos, admin badges"
+    implemented: true
+    working: "NA"
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "GET /api/badges catalog (8 ids: pro, streamer, creator, moderator, champion, coach, og, helper). User: avatar_path, badges[], featured_badge. Author cards (posts, comments, squad messages/members, activity actor) include avatar_path + badge. PUT /api/users/me accepts avatar_path (must be image file uploaded by same user via /api/upload; \"\" clears) and featured_badge (must be in user's badges; \"\" clears). POST /api/admin/users/{id}/badges {badge, award} admin only (403 otherwise); first awarded badge auto-featured; revoking featured clears it; award creates notification type 'badge' with text=label. PUT /api/squads/{post_id}/logo {path} leader only (403 for others, 404 non-lfg); \"\" clears; Post.squad_logo_path and squad messages logo_path. GET /api/files without token now also allowed for avatar_path and squad_logo_path files. Seed: admin has [moderator, og], demo has [pro, streamer]."
+
+backend_google_push_testing:
+  - task: "Google sign-in + push notifications (backend)"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py, /app/backend/push.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "testing"
+        -comment: "21/21 checks passed (/app/google_push_test.py). POST /auth/session bogus -> 401. Mongo-seeded Google-only user (password_hash None): /auth/login any/empty password -> 401 (not 500); seeded user removed. DELETE /users/me wrong pw -> 401; correct pw -> 200 (TEST_ user, token then 401). /register-push no token 401; demo ios -> 500 'Push is not set up yet (publish and deploy the app)' (expected placeholder); invalid platform 422. like/comment/follow/squad join/squad message/admin badge award all 200 in ~0.12s; notifications created; backend log has only 'Push failed (non-blocking)' WARNINGs after these calls, no new tracebacks (3 old tracebacks are from earlier startup/reload, before test). /auth/me demo has_password true. Real Google OAuth exchange NOT tested (needs real session_id). TEST_ data cleaned."
+
+agent_communication:
+    -agent: "testing"
+    -message: "Google sign-in + push backend checks all passed (21/21). Push failures are non-blocking as designed."
+
+  - task: "Google sign-in (Emergent managed) + push notifications relay"
+    implemented: true
+    working: "NA"
+    file: "/app/backend/server.py, /app/backend/push.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "POST /api/auth/session {session_id}: calls Emergent session-data; non-200 -> 401. Upserts user by email (existing email -> same account, verified=True); new user gets unique sanitized username, password_hash None, verified True. Returns {token (app JWT), user, is_new}. Email/password login for Google-only user returns 401 (no crash). User has has_password. DELETE /api/users/me: password users need password; Google-only users send password 'DELETE'. POST /api/register-push {platform: android|ios, device_token} requires auth (401 without), user_id from token; relay returns 401 with placeholder key -> 500 'Push is not set up yet' (expected in preview). notify() now also fires background push via relay (failures only logged, never break like/comment/follow/join/message/badge requests)."

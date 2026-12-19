@@ -6,12 +6,12 @@ export const setApiToken = (t: string | null) => {
 };
 export const getApiToken = () => token;
 
-export type Author = { id: string; username: string; avatar_color: string; role?: string; verified?: boolean };
+export type Author = { id: string; username: string; avatar_color: string; avatar_path?: string | null; badge?: string | null; role?: string; verified?: boolean };
 export type Lfg = { platform: string; rank: string; slots: number; mic: boolean; joined_count: number; is_joined: boolean; invite_code?: string };
 export type Category = "general" | "forum" | "highlight" | "esports" | "news" | "lfg" | "help";
 export type Activity = {
   id: string;
-  type: "like" | "comment" | "follow" | "join" | "message";
+  type: "like" | "comment" | "follow" | "join" | "message" | "badge";
   read: boolean;
   created_at: string;
   text: string;
@@ -21,7 +21,7 @@ export type Activity = {
   actor: Author;
 };
 export type Message = { id: string; post_id: string; author_id: string; body: string; created_at: string; author: Author };
-export type SquadChat = { messages: Message[]; members: Author[]; leader_id: string; title: string };
+export type SquadChat = { messages: Message[]; members: Author[]; leader_id: string; title: string; logo_path?: string | null };
 export type Post = {
   id: string;
   category: Category;
@@ -40,6 +40,7 @@ export type Post = {
   solved: boolean;
   latest_comment: { body: string; username: string; created_at: string } | null;
   author: Author;
+  squad_logo_path?: string | null;
   last_message?: Message | null;
 };
 export type User = {
@@ -57,6 +58,10 @@ export type User = {
   is_following: boolean;
   verified: boolean;
   is_blocked: boolean;
+  avatar_path: string | null;
+  badges: string[];
+  featured_badge: string | null;
+  has_password?: boolean;
 };
 export type Comment = { id: string; post_id: string; body: string; created_at: string; author: Author };
 export type NewsItem = { id: string; title: string; summary: string; link: string; image: string | null; source: string; published_at: string };
