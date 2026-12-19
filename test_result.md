@@ -101,3 +101,63 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+backend:
+  - task: "Guest read access (optional_user) + guarded writes + /files guest rule"
+    implemented: true
+    working: true
+    file: "backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "testing"
+        -comment: "67/67 checks passed via /app/backend_test.py. Guest GETs 200 (posts new/foryou/top/category, post, comments, user, external-news; liked=false, is_following=false). Guest writes (posts, like, comments, follow, join, activity, squads/mine, auth/me, upload) all 401. Garbage bearer on GET /posts -> 200; /auth/me -> 401. /files: unattached->401, attached to post->200 (+206 range), unknown->404. Token regression OK: login, liked flag, comment, foryou, follow, block filtering (posts/author_id/comments) and unblock. TEST_ data cleaned (posts deleted, test user deleted); one uploaded file record remains (no delete endpoint)."
+
+agent_communication:
+    -agent: "testing"
+    -message: "Guest read access backend tests all passed (67/67). No issues found."
+
+user_problem_statement: "Randevu (formerly LobbyLink) gaming community app. Iteration 4: website version (www/m.randevu.com) — rename to Randevu, full desktop layout, signed-out visitors can browse on web."
+
+backend:
+  - task: "Guest (signed-out) read access for website"
+    implemented: true
+    working: "NA"
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Added optional_user dependency. Without token: GET /api/posts (all sorts incl. foryou), GET /api/posts/{id}, GET /api/posts/{id}/comments, GET /api/users/{id}, GET /api/external-news work as guest. GET /api/files/{path} without token allowed only if file is attached to a post (media_path), else 401. All write endpoints and /activity, /squads/mine etc still require auth (401). With a valid token behaviour unchanged (liked flags, blocked filtering, foryou). Seed accounts renamed: admin@randevu.gg/Admin@12345, demo@randevu.gg/Demo@12345. EMAIL_FROM_NAME=Randevu."
+
+agent_communication:
+    -agent: "main"
+    -message: "Please test guest read access + that auth-required endpoints still return 401 without token, and regression of login/register/posts/likes/comments with token. Credentials in /app/memory/test_credentials.md."
+
+backend_search_update:
+  - task: "GET /api/search"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        -working: true
+        -agent: "testing"
+        -comment: "All checks passed (/app/search_test.py, search_test2.py): q ''/1 char -> empty; 'neon' guest -> NeonViper; 'valorant' case-insens match; regex chars -> 200; 81 chars -> 422, 80 -> 200; guest works; liked flags reflect demo token like/unlike; blocking RandevuAdmin by demo excludes it from users and posts, guest still sees; unblocked afterwards. Note: demo user IS NeonViper (self-block returns 400, expected)."
+
+  - task: "Search endpoint GET /api/search?q="
+    implemented: true
+    working: "NA"
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Returns {users, posts}. q<2 chars -> empty lists. Case-insensitive, regex-escaped match on username / post title, body, game. Max 10 users, 30 posts newest first. Guest allowed (optional_user). Signed-in: blocked users excluded from both lists, liked/is_following flags set."

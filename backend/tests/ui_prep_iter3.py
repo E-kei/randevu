@@ -2,7 +2,7 @@
 import json, sys, time, uuid, bcrypt, requests
 from pymongo import MongoClient
 
-API = "https://lobbylink--3rrgkfbi.preview.emergentagent.com/api"
+API = "https://randevu-site--7zuzc3xt.preview.emergentagent.com/api"
 db = MongoClient("mongodb://localhost:27017")["test_database"]
 
 if sys.argv[1] == "prep":

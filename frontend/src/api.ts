@@ -61,7 +61,20 @@ export type User = {
 export type Comment = { id: string; post_id: string; body: string; created_at: string; author: Author };
 export type NewsItem = { id: string; title: string; summary: string; link: string; image: string | null; source: string; published_at: string };
 
+let onAuthRequired: (() => void) | null = null;
+export const setAuthRequiredHandler = (fn: (() => void) | null) => {
+  onAuthRequired = fn;
+};
+
 export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  const method = opts.method ?? "GET";
+  // Signed-out website visitors: block write actions up front and prompt them to sign in.
+  if (!token && method !== "GET" && !path.startsWith("/auth/")) {
+    onAuthRequired?.();
+    const err = new Error("Sign in to do that") as Error & { status?: number };
+    err.status = 401;
+    throw err;
+  }
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${BACKEND_URL}/api${path}`, {

@@ -1,5 +1,5 @@
 import { Redirect } from "expo-router";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 
 import { useAuth } from "@/src/auth";
 import { useTheme } from "@/src/theme";
@@ -14,5 +14,6 @@ export default function Index() {
       </View>
     );
   }
-  return <Redirect href={user ? "/(tabs)" : "/login"} />;
+  // Website visitors land on the feed and can browse before signing in.
+  return <Redirect href={user || Platform.OS === "web" ? "/(tabs)" : "/login"} />;
 }

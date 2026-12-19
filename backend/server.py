@@ -207,6 +207,20 @@ async def current_user(authorization: Optional[str] = Header(default=None)) -> d
     return user
 
 
+GUEST = {"id": "", "username": "guest", "blocked": [], "games": [], "role": "guest"}
+
+
+async def optional_user(authorization: Optional[str] = Header(default=None)) -> dict:
+    """Signed-in user, or a read-only guest (website visitors can browse before signing in)."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return GUEST
+    try:
+        uid = decode_token(authorization.split(" ", 1)[1])
+    except HTTPException:
+        return GUEST
+    return await db.users.find_one({"id": uid}, {"_id": 0}) or GUEST
+
+
 async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: Optional[List[str]] = None) -> dict:
     followers = await db.follows.count_documents({"following_id": u["id"]})
     following = await db.follows.count_documents({"follower_id": u["id"]})
@@ -270,7 +284,7 @@ async def update_me(data: UserUpdate, user=Depends(current_user)):
 
 
 @api.get("/users/{user_id}")
-async def get_user(user_id: str, user=Depends(current_user)):
+async def get_user(user_id: str, user=Depends(optional_user)):
     u = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not u:
         raise HTTPException(404, "User not found")
@@ -378,11 +392,31 @@ async def serialize_posts(docs: List[dict], viewer_id: str) -> List[dict]:
     return out
 
 
+@api.get("/search")
+async def search(q: str = Query("", max_length=80), user=Depends(optional_user)):
+    """Find players (by gamertag) and posts (title, text or game). Open to signed-out website visitors."""
+    term = q.strip()
+    if len(term) < 2:
+        return {"users": [], "posts": []}
+    rx = {"$regex": re.escape(term), "$options": "i"}
+    blocked = user.get("blocked", [])
+    uq: dict = {"username": rx}
+    if blocked:
+        uq["id"] = {"$nin": blocked}
+    udocs = await db.users.find(uq, {"_id": 0}).limit(10).to_list(10)
+    users = [await user_public(u, user["id"] or None, blocked) for u in udocs]
+    pq: dict = {"$or": [{"title": rx}, {"body": rx}, {"game": rx}]}
+    if blocked:
+        pq["author_id"] = {"$nin": blocked}
+    pdocs = await db.posts.find(pq, {"_id": 0}).sort("created_at", -1).limit(30).to_list(30)
+    return {"users": users, "posts": await serialize_posts(pdocs, user["id"])}
+
+
 @api.get("/posts")
 async def list_posts(
     category: Optional[str] = None, sort: Literal["new", "foryou", "top"] = "new", author_id: Optional[str] = None,
     game: Optional[str] = None, help_type: Optional[str] = None, limit: int = Query(20, ge=1, le=50), skip: int = Query(0, ge=0),
-    user=Depends(current_user),
+    user=Depends(optional_user),
 ):
     q: dict = {}
     if user.get("blocked"):
@@ -462,7 +496,7 @@ async def create_post(data: PostIn, user=Depends(current_user)):
 
 
 @api.get("/posts/{post_id}")
-async def get_post(post_id: str, user=Depends(current_user)):
+async def get_post(post_id: str, user=Depends(optional_user)):
     d = await db.posts.find_one({"id": post_id}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Post not found")
@@ -578,7 +612,7 @@ async def send_message(post_id: str, data: MessageIn, user=Depends(current_user)
 
 
 @api.get("/posts/{post_id}/comments")
-async def list_comments(post_id: str, user=Depends(current_user)):
+async def list_comments(post_id: str, user=Depends(optional_user)):
     q: dict = {"post_id": post_id}
     if user.get("blocked"):
         q["author_id"] = {"$nin": user["blocked"]}
@@ -904,12 +938,14 @@ def _cache_put(path: str, data: bytes, ctype: str) -> None:
 @api.get("/files/{path:path}")
 async def download(path: str, token: Optional[str] = None, authorization: Optional[str] = Header(default=None), range_header: Optional[str] = Header(default=None, alias="Range")):
     raw = token or (authorization.split(" ", 1)[1] if authorization and " " in authorization else None)
-    if not raw:
-        raise HTTPException(401, "Not authenticated")
-    decode_token(raw)  # any signed-in user can view shared post media
     rec = await db.files.find_one({"storage_path": path})
     if not rec:
         raise HTTPException(404, "File not found")
+    if raw:
+        decode_token(raw)  # any signed-in user can view shared post media
+    elif not await db.posts.find_one({"media_path": path}, {"_id": 1}):
+        # guests (website visitors) may only see media that is attached to a public post
+        raise HTTPException(401, "Not authenticated")
     if path in _file_cache:
         data, ctype = _file_cache[path]
     else:
@@ -974,12 +1010,12 @@ def parse_feed(xml: bytes, source: str) -> list:
 
 
 @api.get("/external-news")
-async def external_news(topic: Literal["news", "esports"] = "news", user=Depends(current_user)):
+async def external_news(topic: Literal["news", "esports"] = "news", user=Depends(optional_user)):
     cached = _news_cache.get(topic)
     if cached and time.time() - cached[0] < (900 if cached[1] else 120):
         return cached[1]
     items: list = []
-    async with httpx.AsyncClient(timeout=12, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 LobbyLink"}) as c:
+    async with httpx.AsyncClient(timeout=12, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 Randevu"}) as c:
         results = await asyncio.gather(*[c.get(u) for u in FEEDS[topic]], return_exceptions=True)
     for url, r in zip(FEEDS[topic], results):
         if isinstance(r, Exception) or r.status_code != 200:
@@ -1003,12 +1039,12 @@ async def seed():
     admin_email = os.environ["ADMIN_EMAIL"].lower()
     admin = await db.users.find_one({"email": admin_email})
     if not admin:
-        admin = await create_user("LobbyAdmin", admin_email, os.environ["ADMIN_PASSWORD"], ["Valorant", "League of Legends"], role="admin", bio="Keeping the lobby clean.", verified=True)
+        admin = await create_user("RandevuAdmin", admin_email, os.environ["ADMIN_PASSWORD"], ["Valorant", "League of Legends"], role="admin", bio="Keeping the lobby clean.", verified=True)
     elif not verify_pw(os.environ["ADMIN_PASSWORD"], admin["password_hash"]):
         await db.users.update_one({"email": admin_email}, {"$set": {"password_hash": hash_pw(os.environ["ADMIN_PASSWORD"])}})
-    demo = await db.users.find_one({"email": "demo@lobbylink.gg"})
+    demo = await db.users.find_one({"email": "demo@randevu.gg"})
     if not demo:
-        demo = await create_user("NeonViper", "demo@lobbylink.gg", "Demo@12345", ["Valorant", "Apex Legends", "Fortnite"], bio="Duelist main. Clutch or kick.", verified=True)
+        demo = await create_user("NeonViper", "demo@randevu.gg", "Demo@12345", ["Valorant", "Apex Legends", "Fortnite"], bio="Duelist main. Clutch or kick.", verified=True)
     if await db.posts.count_documents({"category": "help"}) == 0:
         t0 = datetime.now(timezone.utc)
         helps = [

@@ -17,6 +17,12 @@ export default function Root({ children }: PropsWithChildren) {
           If you want to enable scrolling, remove `ScrollViewStyleReset` and
           set `overflow: auto` on the body style below.
         */}
+        <title>Randevu · Find your squad, share your plays</title>
+        <meta name="description" content="Randevu is the gaming community to share clips, chat in forums, follow esports and gaming news, and find gamers to squad up with." />
+        <meta name="theme-color" content="#0A0B0F" />
+        <meta property="og:title" content="Randevu" />
+        <meta property="og:description" content="Find your squad. Share your plays. The gaming community for clips, forums, esports and LFG." />
+        <meta property="og:type" content="website" />
         <ScrollViewStyleReset />
         <style
           dangerouslySetInnerHTML={{

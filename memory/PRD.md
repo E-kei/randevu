@@ -44,3 +44,10 @@ Build a mobile app: a gaming based app that focuses on community building. Socia
 - Account deletion, report posts/users, block/unblock, admin moderation queue
 - Typewriter 315 wpm, 1 letter/step, glow colour picker (standard/blue/red/white/orange/pink/purple) in Settings
 - Quick reply from feed + latest comment preview; squad invite links (/invite/[code])
+
+## Iteration 4 (website)
+- Renamed to Randevu (app name, logo, share text, emails, seed accounts admin@randevu.gg / demo@randevu.gg)
+- Website: desktop layout (>=1024px) with left sidebar nav, content column, right column (search, sign-up CTA, open squads, trending news); phone-size browsers (m.randevu.com) keep the app layout
+- Web visitors can browse signed-out; write actions show a sign-in prompt; auth-only screens redirect to login (mobile app stays sign-in first)
+- Search (/search): players, posts, games; icon on Home header, sidebar item, desktop search box
+- Custom domain: connect randevu.com after publishing (user must own the domain)

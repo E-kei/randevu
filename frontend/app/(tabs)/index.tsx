@@ -10,6 +10,8 @@ import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { GAMES } from "@/src/games";
 import { usesNativeTabs } from "@/src/navigation";
+import { useLayout } from "@/src/responsive";
+import { Logo } from "@/src/components/WebShell";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { FeedList } from "@/src/components/FeedList";
 import { PressableScale } from "@/src/components/PressableScale";
@@ -22,8 +24,9 @@ export default function Home() {
   const bottomChrome = usesNativeTabs ? insets.bottom : 0;
   const router = useRouter();
   const { user } = useAuth();
+  const { desktop } = useLayout();
   const [sort, setSort] = useState("new");
-  const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("/activity/unread"), refetchInterval: 15000 });
+  const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("/activity/unread"), refetchInterval: 15000, enabled: !!user });
   const hubGames = user?.games.length ? [...user.games, ...GAMES.filter((g) => !user.games.includes(g))] : GAMES;
 
   const quickLinks = (
@@ -57,14 +60,16 @@ export default function Home() {
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <View style={styles.topRow}>
-          <Text style={styles.logo} testID="home-logo">
-            LOBBY<Text style={{ color: colors.brandPrimary }}>LINK</Text>
-          </Text>
+          {desktop ? <Text style={styles.deskTitle} testID="home-logo">Home</Text> : <Logo size={28} />}
           <View style={styles.topActions}>
+            <PressableScale testID="home-search-button" accessibilityLabel="Search" onPress={() => router.push("/search")} style={styles.bell}>
+              <Ionicons name="search" size={21} color={colors.onSurface} />
+            </PressableScale>
             <PressableScale testID="home-lfg-button" onPress={() => router.push("/lfg")} style={styles.lfgBtn}>
               <Ionicons name="people" size={16} color={colors.onBrandSecondary} />
               <Text style={styles.lfgText}>LFG</Text>
             </PressableScale>
+            {user ? (
             <PressableScale testID="home-activity-button" onPress={() => router.push("/activity")} style={styles.bell}>
               <Ionicons name="notifications-outline" size={22} color={colors.onSurface} />
               {unread.data?.count ? (
@@ -75,11 +80,16 @@ export default function Home() {
                 </Animated.View>
               ) : null}
             </PressableScale>
+            ) : null}
             {user ? (
               <PressableScale testID="home-profile-button" onPress={() => router.push(`/user/${user.id}`)}>
                 <Avatar name={user.username} color={user.avatar_color} size={38} />
               </PressableScale>
-            ) : null}
+            ) : (
+              <PressableScale testID="home-signin-button" onPress={() => router.push("/login")} style={styles.signIn}>
+                <Text style={styles.signInText}>SIGN IN</Text>
+              </PressableScale>
+            )}
           </View>
         </View>
         <Segmented
@@ -109,7 +119,7 @@ export default function Home() {
             : { icon: "game-controller", title: "No new posts", text: "Be the first to drop something in the lobby." }
         }
       />
-      <Fab testID="home-compose-fab" icon="add" label="Post" bottom={bottomChrome + spacing.lg} onPress={() => router.push("/compose")} />
+      {desktop ? null : <Fab testID="home-compose-fab" icon="add" label="Post" bottom={bottomChrome + spacing.lg} onPress={() => router.push(user ? "/compose" : "/login")} />}
     </View>
   );
 }
@@ -118,7 +128,9 @@ const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.surface },
   header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.md, backgroundColor: c.surface, borderBottomWidth: 1, borderBottomColor: c.divider },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  logo: { fontFamily: fonts.display, fontSize: 28, color: c.onSurface, letterSpacing: 1.5 },
+  deskTitle: { fontFamily: fonts.display, fontSize: 28, color: c.onSurface, letterSpacing: 0.5 },
+  signIn: { height: 38, paddingHorizontal: spacing.lg, borderRadius: radius.pill, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
+  signInText: { fontFamily: fonts.display, fontSize: 15, letterSpacing: 1, color: c.onBrandPrimary },
   topActions: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   lfgBtn: {
     flexDirection: "row",

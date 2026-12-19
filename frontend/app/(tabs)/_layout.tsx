@@ -6,12 +6,15 @@ import { Ionicons } from "@react-native-vector-icons/ionicons";
 
 import { useAuth } from "@/src/auth";
 import { usesNativeTabs } from "@/src/navigation";
+import { isWeb, useLayout } from "@/src/responsive";
 import { fonts, useTheme } from "@/src/theme";
 
 export default function TabsLayout() {
   const { user, loading } = useAuth();
   const { colors } = useTheme();
-  if (!loading && !user) return <Redirect href="/login" />;
+  const { desktop } = useLayout();
+  // The phone app is sign-in first; the website lets visitors browse before signing in.
+  if (!isWeb && !loading && !user) return <Redirect href="/login" />;
 
   if (usesNativeTabs) {
     return (
@@ -47,11 +50,13 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.brandPrimary,
         tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
-          ...(Platform.OS === "web" ? { height: 64 } : {}),
-        },
+        tabBarStyle: desktop
+          ? { display: "none" }
+          : {
+              backgroundColor: colors.surface,
+              borderTopColor: colors.border,
+              ...(Platform.OS === "web" ? { height: 64 } : {}),
+            },
         tabBarItemStyle: { alignSelf: "center" },
         tabBarLabelStyle: { fontFamily: fonts.display, fontSize: 12, letterSpacing: 0.8 },
         sceneStyle: { backgroundColor: colors.surface },

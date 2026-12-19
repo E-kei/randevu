@@ -12,6 +12,8 @@ import { AuthProvider } from "@/src/auth";
 import { ToastProvider } from "@/src/toast";
 import { SettingsProvider } from "@/src/settings";
 import { useTheme } from "@/src/theme";
+import { WebShell } from "@/src/components/WebShell";
+import { GuestGate } from "@/src/components/GuestGate";
 
 // Disable logbox errors etc so that users can see the app
 // and agent works as expected.
@@ -40,12 +42,15 @@ export default function RootLayout() {
               <SettingsProvider>
               <ToastProvider>
                 {loaded ? (
-                  <Stack screenOptions={{ headerShown: false, animation: "slide_from_right", contentStyle: { backgroundColor: colors.surface } }}>
-                    <Stack.Screen name="index" options={{ animation: "fade" }} />
-                    <Stack.Screen name="login" options={{ animation: "fade" }} />
-                    <Stack.Screen name="(tabs)" options={{ animation: "fade" }} />
-                    <Stack.Screen name="compose" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
-                  </Stack>
+                  <WebShell>
+                    <GuestGate />
+                    <Stack screenOptions={{ headerShown: false, animation: "slide_from_right", contentStyle: { backgroundColor: colors.surface } }}>
+                      <Stack.Screen name="index" options={{ animation: "fade" }} />
+                      <Stack.Screen name="login" options={{ animation: "fade" }} />
+                      <Stack.Screen name="(tabs)" options={{ animation: "fade" }} />
+                      <Stack.Screen name="compose" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
+                    </Stack>
+                  </WebShell>
                 ) : (
                   <View style={[styles.root, styles.center]}>
                     <ActivityIndicator color={colors.brandPrimary} />

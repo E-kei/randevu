@@ -94,7 +94,7 @@ function Reel({ post, height, active, muted, bottomPad, onToggleMute }: { post: 
         <Pressable
           testID={`reel-share-${post.id}`}
           style={styles.railBtn}
-          onPress={() => Share.share({ message: `${post.title || "Check this clip"} — @${post.author.username} on LobbyLink ${post.video_url ?? ""}` }).catch(() => {})}
+          onPress={() => Share.share({ message: `${post.title || "Check this clip"} — @${post.author.username} on Randevu ${post.video_url ?? ""}` }).catch(() => {})}
         >
           <Ionicons name="paper-plane-outline" size={26} color={colors.onSurface} />
         </Pressable>

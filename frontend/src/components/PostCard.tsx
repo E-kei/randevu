@@ -75,7 +75,7 @@ export function LfgBlock({ post, isAuthor }: { post: Post; isAuthor: boolean }) 
     try {
       const { code } = await api<{ code: string }>(`/squads/${post.id}/invite`, { method: "POST" });
       const url = Linking.createURL(`/invite/${code}`);
-      const message = `Join my ${post.game} squad on LobbyLink: "${post.title || "Squad"}"\n${url}\nInvite code: ${code}`;
+      const message = `Join my ${post.game} squad on Randevu: "${post.title || "Squad"}"\n${url}\nInvite code: ${code}`;
       if (Platform.OS === "web" && !(globalThis as any).navigator?.share) {
         await Clipboard.setStringAsync(message);
         toast("Invite link copied. Paste it to your friends!", { type: "success" });
@@ -281,7 +281,7 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
             testID={`share-button-${post.id}`}
             style={styles.action}
             hitSlop={8}
-            onPress={() => Share.share({ message: `${post.title || post.body.slice(0, 80)} — via LobbyLink @${post.author.username}` }).catch(() => {})}
+            onPress={() => Share.share({ message: `${post.title || post.body.slice(0, 80)} — via Randevu @${post.author.username}` }).catch(() => {})}
           >
             <Ionicons name="share-social-outline" size={19} color={colors.muted} />
           </Pressable>

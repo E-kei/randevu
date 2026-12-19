@@ -12,6 +12,7 @@ import { fonts, images, makeStyles, radius, spacing, useTheme } from "@/src/them
 import { TypewriterText } from "@/src/components/TypewriterText";
 import { Button, Chip } from "@/src/components/ui";
 import { GAMES } from "@/src/games";
+import { isWeb, useLayout } from "@/src/responsive";
 
 export default function Login() {
   const styles = useStyles();
@@ -26,6 +27,7 @@ export default function Login() {
   const [games, setGames] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { desktop } = useLayout();
 
   if (user) return <Redirect href="/(tabs)" />;
 
@@ -48,16 +50,28 @@ export default function Login() {
   };
 
   return (
-    <View style={styles.root}>
-      <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xl }} keyboardShouldPersistTaps="handled">
+    <View style={[styles.root, desktop && styles.deskRoot]}>
+      {desktop ? (
+        <View style={styles.deskHero}>
+          <Image source={{ uri: images.neonSetup }} style={styles.heroImg} contentFit="cover" transition={500} />
+          <LinearGradient colors={[colors.scrimClear, colors.surface]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.heroImg} />
+          <Text style={[styles.logo, { fontSize: 72 }]} testID="app-logo">
+            RANDE<Text style={{ color: colors.brandPrimary }}>VU</Text>
+          </Text>
+          <TypewriterText text="Your squad, your clips, your scene. Find gamers, share plays, and stay locked in." style={[styles.tagline, { fontSize: 20, lineHeight: 30, maxWidth: 520 }]} delay={500} />
+        </View>
+      ) : null}
+      <KeyboardAwareScrollView bottomOffset={24} style={desktop ? styles.deskForm : undefined} contentContainerStyle={[{ paddingBottom: insets.bottom + spacing.xl }, desktop && { flexGrow: 1, justifyContent: "center", paddingVertical: spacing.xxxl }]} keyboardShouldPersistTaps="handled">
+        {desktop ? null : (
         <View style={[styles.hero, { paddingTop: insets.top + spacing.xxxl }]}>
           <Image source={{ uri: images.neonSetup }} style={styles.heroImg} contentFit="cover" transition={500} />
           <LinearGradient colors={[colors.scrimClear, colors.surface]} style={styles.heroImg} />
           <Animated.Text entering={FadeInDown.duration(600)} style={styles.logo} testID="app-logo">
-            LOBBY<Text style={{ color: colors.brandPrimary }}>LINK</Text>
+            RANDE<Text style={{ color: colors.brandPrimary }}>VU</Text>
           </Animated.Text>
           <TypewriterText text="Your squad, your clips, your scene. Find gamers, share plays, and stay locked in." style={styles.tagline} delay={500} />
         </View>
+        )}
 
         <Animated.View entering={FadeInDown.delay(300).springify()} style={styles.form}>
           <View style={styles.switch}>
@@ -101,6 +115,11 @@ export default function Login() {
             </Text>
           ) : null}
           <Button testID="auth-submit-button" label={mode === "login" ? "Enter the lobby" : "Create account"} loading={busy} onPress={submit} />
+          {isWeb ? (
+            <Pressable testID="continue-browsing-link" onPress={() => router.replace("/(tabs)")} style={styles.browse} hitSlop={6}>
+              <Text style={styles.browseText}>Just looking? Browse without an account</Text>
+            </Pressable>
+          ) : null}
         </Animated.View>
       </KeyboardAwareScrollView>
     </View>
@@ -133,5 +152,10 @@ const useStyles = makeStyles((c) => ({
   games: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   error: { color: c.error, fontFamily: fonts.bodyMedium, fontSize: 14, marginVertical: spacing.sm },
   forgot: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center" },
+  browse: { alignSelf: "center", minHeight: 44, justifyContent: "center", marginTop: spacing.sm },
+  browseText: { fontFamily: fonts.bodyMedium, fontSize: 14, color: c.muted, textDecorationLine: "underline" },
+  deskRoot: { flexDirection: "row" },
+  deskHero: { flex: 1, justifyContent: "flex-end", padding: spacing.xxxl, paddingBottom: 96 },
+  deskForm: { width: 480, flexGrow: 0, borderLeftWidth: 1, borderLeftColor: c.divider },
   forgotText: { fontFamily: fonts.bodyMedium, fontSize: 14, color: c.brandPrimary },
 }));
