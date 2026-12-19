@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, NewsItem } from "@/src/api";
 import { usesNativeTabs } from "@/src/navigation";
 import { fonts, images, makeStyles, radius, spacing, useTheme } from "@/src/theme";
+import { sz } from "@/src/scale";
 import { FeedList } from "@/src/components/FeedList";
 import { ago } from "@/src/components/PostCard";
 import { PressableScale } from "@/src/components/PressableScale";
@@ -24,7 +25,7 @@ function Headlines({ topic }: { topic: "news" | "esports" }) {
     <View>
       <Text style={styles.section}>{topic === "esports" ? "LIVE FROM THE SCENE" : "TOP HEADLINES"}</Text>
       {q.isLoading ? (
-        <ActivityIndicator color={colors.brandPrimary} style={{ height: 220 }} />
+        <ActivityIndicator color={colors.brandPrimary} style={{ height: sz(220) }} />
       ) : (
         <FlatList
           testID={`headlines-${topic}`}

@@ -1,16 +1,17 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { api, Author } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { useSettings } from "@/src/settings";
 import { fonts, makeStyles, radius, spacing, typewriterPalette, TypewriterColor, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
+import { SCALE_OPTIONS, setScale, useScale } from "@/src/scale";
 import { PressableScale } from "@/src/components/PressableScale";
 import { Sheet } from "@/src/components/Sheet";
 import { TypewriterText } from "@/src/components/TypewriterText";
@@ -40,6 +41,7 @@ export default function Settings() {
   const qc = useQueryClient();
   const { user, logout } = useAuth();
   const { typewriterColor, setTypewriterColor } = useSettings();
+  const scale = useScale();
   const [previewKey, setPreviewKey] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [password, setPassword] = useState("");
@@ -84,6 +86,26 @@ export default function Settings() {
     <View style={styles.root}>
       <StackHeader title="Settings" />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xxl, gap: spacing.sm }}>
+        {Platform.OS !== "web" ? (
+          <>
+            <Text style={styles.section}>DISPLAY SIZE</Text>
+            <Animated.View entering={FadeInDown.springify().damping(18)} style={styles.card}>
+              <Text style={styles.cardLabel}>Size of text, icons and buttons</Text>
+              <View style={styles.sizeRow} testID="display-size-picker">
+                {SCALE_OPTIONS.map((o) => {
+                  const selected = scale === o.value;
+                  return (
+                    <Pressable key={o.value} testID={`display-size-${o.label.replace("%", "")}`} onPress={() => setScale(o.value)} style={[styles.sizeBtn, selected && styles.sizeBtnOn]}>
+                      <Text style={[styles.sizeText, selected && { color: colors.onBrandPrimary }]}>{o.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.rowSub}>Smaller sizes fit more on screen. Applies across the whole app right away.</Text>
+            </Animated.View>
+          </>
+        ) : null}
+
         <Text style={styles.section}>TYPING ANIMATION</Text>
         <Animated.View entering={FadeInDown.springify().damping(18)} style={styles.card}>
           <Text style={styles.cardLabel}>Text colour while typing</Text>
@@ -167,6 +189,10 @@ const useStyles = makeStyles((c) => ({
   section: { fontFamily: fonts.display, fontSize: 13, letterSpacing: 2, color: c.brandPrimary, marginTop: spacing.lg, marginBottom: spacing.xs },
   card: { backgroundColor: c.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: c.border, padding: spacing.lg, gap: spacing.md },
   cardLabel: { fontFamily: fonts.bodySemi, fontSize: 15, color: c.onSurface },
+  sizeRow: { flexDirection: "row", gap: spacing.sm },
+  sizeBtn: { flex: 1, height: 48, borderRadius: radius.md, alignItems: "center", justifyContent: "center", backgroundColor: c.surfaceTertiary, borderWidth: 1, borderColor: c.border },
+  sizeBtnOn: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary },
+  sizeText: { fontFamily: fonts.display, fontSize: 18, letterSpacing: 1, color: c.onSurface },
   swatches: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   swatchWrap: { alignItems: "center", width: 56, gap: 4 },
   swatchRing: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: "transparent", alignItems: "center", justifyContent: "center" },

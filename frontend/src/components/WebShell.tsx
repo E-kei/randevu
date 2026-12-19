@@ -3,16 +3,18 @@ import { Linking, Pressable, ScrollView, Text, TextInput, View } from "react-nat
 import { usePathname, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { api, NewsItem, Post } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { BARE_PATHS, useLayout } from "@/src/responsive";
+import { useScale } from "@/src/scale";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { Avatar, Button } from "@/src/components/ui";
 
-export function Logo({ size = 28 }: { size?: number }) {
+export function Logo({ size: base = 28 }: { size?: number }) {
   const { colors } = useTheme();
+  const size = base * useScale();
   return (
     <Text style={{ fontFamily: fonts.display, fontSize: size, color: colors.onSurface, letterSpacing: 1.5 }} testID="brand-logo">
       RANDE<Text style={{ color: colors.brandPrimary }}>VU</Text>

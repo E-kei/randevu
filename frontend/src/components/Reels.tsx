@@ -8,7 +8,7 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import { WebView } from "react-native-webview";
 import * as WebBrowser from "expo-web-browser";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { api, mediaUrl, Post } from "@/src/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";

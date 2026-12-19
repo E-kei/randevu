@@ -3,7 +3,7 @@ import { ActivityIndicator, Text, View } from "react-native";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { api, Post } from "@/src/api";
 import { useAuth } from "@/src/auth";

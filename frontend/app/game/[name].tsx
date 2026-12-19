@@ -6,12 +6,13 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { api, mediaUrl, Post, User } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { GAMES } from "@/src/games";
 import { fonts, images, makeStyles, radius, spacing, useTheme } from "@/src/theme";
+import { sz } from "@/src/scale";
 import { useToast } from "@/src/toast";
 import { youtubeId } from "@/src/components/MediaView";
 import { PostCard } from "@/src/components/PostCard";
@@ -136,7 +137,7 @@ export default function GameHub() {
                     <PressableScale testID={`game-hub-clip-${item.id}`} onPress={() => router.push(`/post/${item.id}`)} style={styles.clip}>
                       {thumb ? <Image source={{ uri: thumb }} style={styles.fill} contentFit="cover" /> : null}
                       <LinearGradient colors={[colors.scrimClear, colors.scrim]} style={styles.fill} />
-                      <Ionicons name="play-circle" size={36} color={colors.brandPrimary} style={{ alignSelf: "center", marginTop: 60 }} />
+                      <Ionicons name="play-circle" size={36} color={colors.brandPrimary} style={{ alignSelf: "center", marginTop: sz(60) }} />
                       <Text style={styles.clipTitle} numberOfLines={2}>
                         {item.title || item.body || "Clip"}
                       </Text>

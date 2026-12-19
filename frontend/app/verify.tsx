@@ -5,7 +5,7 @@ import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { api, User } from "@/src/api";
 import { useAuth } from "@/src/auth";

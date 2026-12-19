@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import Animated, { ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
@@ -13,6 +13,7 @@ import { usesNativeTabs } from "@/src/navigation";
 import { useLayout } from "@/src/responsive";
 import { Logo } from "@/src/components/WebShell";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
+import { sz } from "@/src/scale";
 import { FeedList } from "@/src/components/FeedList";
 import { PressableScale } from "@/src/components/PressableScale";
 import { Avatar, Button, Chip, Fab, Segmented } from "@/src/components/ui";
@@ -48,7 +49,7 @@ export default function Home() {
         </PressableScale>
       </View>
       <Text style={styles.quickLabel}>GAME HUBS</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, height: 56 }} contentContainerStyle={{ gap: spacing.sm, alignItems: "center", paddingHorizontal: spacing.lg }} testID="home-game-hubs">
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, height: sz(56) }} contentContainerStyle={{ gap: spacing.sm, alignItems: "center", paddingHorizontal: spacing.lg }} testID="home-game-hubs">
         {hubGames.map((g) => (
           <Chip key={g} testID={`home-hub-${g}`} icon="game-controller" label={g} onPress={() => router.push({ pathname: "/game/[name]", params: { name: g } })} />
         ))}

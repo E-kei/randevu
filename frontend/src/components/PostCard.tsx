@@ -6,12 +6,13 @@ import * as Linking from "expo-linking";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { api, Lfg, Post } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { CATEGORY_META } from "@/src/games";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
+import { sz } from "@/src/scale";
 import { useToast } from "@/src/toast";
 import { PressableScale } from "@/src/components/PressableScale";
 import { TypewriterText } from "@/src/components/TypewriterText";
@@ -245,7 +246,7 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
           </View>
         </View>
         {post.title ? (
-          <Text style={[styles.title, full && { fontSize: 26, lineHeight: 30 }]} testID={`post-title-${post.id}`}>
+          <Text style={[styles.title, full && { fontSize: sz(26), lineHeight: sz(30) }]} testID={`post-title-${post.id}`}>
             {post.title}
           </Text>
         ) : null}

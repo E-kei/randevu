@@ -12,16 +12,18 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
+import { sz, useScale } from "@/src/scale";
 import { PressableScale } from "@/src/components/PressableScale";
 import { TypewriterText } from "@/src/components/TypewriterText";
 
 export const haptic = () => Haptics.selectionAsync().catch(() => {});
 
-export function Avatar({ name, color, size = 40, testID }: { name: string; color: string; size?: number; testID?: string }) {
+export function Avatar({ name, color, size: base = 40, testID }: { name: string; color: string; size?: number; testID?: string }) {
   const { colors } = useTheme();
+  const size = base * useScale();
   return (
     <View testID={testID} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color, alignItems: "center", justifyContent: "center" }}>
       <Text style={{ fontFamily: fonts.display, fontSize: size * 0.42, color: colors.onBrandPrimary }}>{name.slice(0, 2).toUpperCase()}</Text>
@@ -73,7 +75,7 @@ export function Button({
       ) : (
         <>
           {icon ? <Ionicons name={icon as any} size={small ? 16 : 18} color={fg} /> : null}
-          <Text style={[styles.btnText, small && { fontSize: 14 }, { color: fg }]}>{label}</Text>
+          <Text style={[styles.btnText, small && { fontSize: sz(14) }, { color: fg }]}>{label}</Text>
         </>
       )}
     </PressableScale>
@@ -179,7 +181,7 @@ export function StackHeader({ title, right }: { title: string; right?: React.Rea
       <Text style={styles.stackTitle} numberOfLines={1}>
         {title}
       </Text>
-      <View style={{ minWidth: 44, alignItems: "flex-end" }}>{right}</View>
+      <View style={{ minWidth: sz(44), alignItems: "flex-end" }}>{right}</View>
     </View>
   );
 }
@@ -214,8 +216,8 @@ export function SkeletonCard() {
   return (
     <Animated.View style={[styles.skel, a]}>
       <View style={{ flexDirection: "row", gap: spacing.md, alignItems: "center" }}>
-        <View style={[styles.skelBlock, { width: 36, height: 36, borderRadius: 18 }]} />
-        <View style={[styles.skelBlock, { width: 120, height: 12 }]} />
+        <View style={[styles.skelBlock, { width: sz(36), height: sz(36), borderRadius: sz(18) }]} />
+        <View style={[styles.skelBlock, { width: sz(120), height: sz(12) }]} />
       </View>
       <View style={[styles.skelBlock, { width: "90%", height: 14, marginTop: spacing.lg }]} />
       <View style={[styles.skelBlock, { width: "70%", height: 14, marginTop: spacing.sm }]} />

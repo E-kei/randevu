@@ -7,11 +7,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GAMES } from "@/src/games";
 import { fonts, images, makeStyles, spacing, useTheme } from "@/src/theme";
+import { sz } from "@/src/scale";
 import { FeedList } from "@/src/components/FeedList";
 import { Chip, ChipRow, Fab, StackHeader } from "@/src/components/ui";
 import { TypewriterText } from "@/src/components/TypewriterText";
 import { PressableScale } from "@/src/components/PressableScale";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 export default function LfgScreen() {
   const styles = useStyles();
@@ -26,7 +27,7 @@ export default function LfgScreen() {
         <StackHeader
           title="Looking For Gamer"
           right={
-            <PressableScale testID="lfg-my-squads-button" onPress={() => router.push("/squads")} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+            <PressableScale testID="lfg-my-squads-button" onPress={() => router.push("/squads")} style={{ width: sz(44), height: sz(44), alignItems: "center", justifyContent: "center" }}>
               <Ionicons name="chatbubbles-outline" size={22} color={colors.brandPrimary} />
             </PressableScale>
           }

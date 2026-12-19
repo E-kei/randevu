@@ -3,10 +3,11 @@ import { Modal, Pressable, Text, TextInput, View } from "react-native";
 import Animated, { FadeIn, SlideInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { api } from "@/src/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
+import { sz } from "@/src/scale";
 import { useToast } from "@/src/toast";
 import { Button, Chip } from "@/src/components/ui";
 
@@ -122,7 +123,7 @@ export function ModerationSheet({ target, onClose, onBlocked }: { target: Target
             maxLength={500}
           />
           {reportError ? (
-            <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.error }} testID="report-error">
+            <Text style={{ fontFamily: fonts.bodyMedium, fontSize: sz(14), color: colors.error }} testID="report-error">
               {reportError}
             </Text>
           ) : null}

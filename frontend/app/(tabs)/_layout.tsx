@@ -2,17 +2,19 @@ import React from "react";
 import { Platform } from "react-native";
 import { Redirect, Tabs } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
-import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { Ionicons } from "@/src/components/Icon";
 
 import { useAuth } from "@/src/auth";
 import { usesNativeTabs } from "@/src/navigation";
 import { isWeb, useLayout } from "@/src/responsive";
+import { useScale } from "@/src/scale";
 import { fonts, useTheme } from "@/src/theme";
 
 export default function TabsLayout() {
   const { user, loading } = useAuth();
   const { colors } = useTheme();
   const { desktop } = useLayout();
+  const scale = useScale();
   // The phone app is sign-in first; the website lets visitors browse before signing in.
   if (!isWeb && !loading && !user) return <Redirect href="/login" />;
 
@@ -58,7 +60,7 @@ export default function TabsLayout() {
               ...(Platform.OS === "web" ? { height: 64 } : {}),
             },
         tabBarItemStyle: { alignSelf: "center" },
-        tabBarLabelStyle: { fontFamily: fonts.display, fontSize: 12, letterSpacing: 0.8 },
+        tabBarLabelStyle: { fontFamily: fonts.display, fontSize: 12 * scale, letterSpacing: 0.8 * scale },
         sceneStyle: { backgroundColor: colors.surface },
       }}
     >

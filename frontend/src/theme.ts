@@ -5,6 +5,8 @@
 import { useMemo } from "react";
 import { Appearance, StyleSheet, useColorScheme } from "react-native";
 
+import { getScale, scaleStyles, useScale, withRawScale } from "@/src/scale";
+
 export type ColorScheme = "light" | "dark";
 
 const dark = {
@@ -69,7 +71,9 @@ export function makeStyles<T extends StyleSheet.NamedStyles<T> | StyleSheet.Name
 ): () => T {
   return function useStyles(): T {
     const { colors } = useTheme();
-    return useMemo(() => StyleSheet.create(factory(colors)), [colors]);
+    const scale = useScale();
+    // Factory runs with unscaled tokens; the whole sheet is then scaled once to the display size.
+    return useMemo(() => StyleSheet.create(scaleStyles(withRawScale(() => factory(colors)), scale)), [colors, scale]);
   };
 }
 
@@ -81,7 +85,14 @@ export const fonts = {
   bodySemi: "IBMPlexSans-SemiBold",
 };
 
-export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 };
+// Tokens follow the display size setting (see src/scale.ts) when read inline.
+const scaled = <T extends Record<string, number>>(base: T): T => {
+  const o = {} as T;
+  for (const k of Object.keys(base) as (keyof T)[]) Object.defineProperty(o, k, { enumerable: true, get: () => base[k] * getScale() });
+  return o;
+};
+
+export const spacing = scaled({ xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 });
 
 // Typewriter glow colours users can pick in Settings ("standard" = brand neon).
 // Fixed literals: they must look identical in any scheme.
@@ -95,7 +106,7 @@ export const typewriterPalette = {
   purple: { label: "Purple", color: "#B26BFF" },
 } as const;
 export type TypewriterColor = keyof typeof typewriterPalette;
-export const radius = { sm: 4, md: 8, lg: 12, pill: 999 };
+export const radius = scaled({ sm: 4, md: 8, lg: 12, pill: 999 });
 
 export const images = {
   esportsHero:
