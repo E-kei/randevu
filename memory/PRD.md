@@ -51,4 +51,4 @@ Build a mobile app: a gaming based app that focuses on community building. Socia
 - Web visitors can browse signed-out; write actions show a sign-in prompt; auth-only screens redirect to login (mobile app stays sign-in first)
 - Search (/search): players, posts, games; icon on Home header, sidebar item, desktop search box
 - Custom domain: connect randevu.com after publishing (user must own the domain)
-- Display size (phone app only): global scale (src/scale.ts) default 50%, options 50/75/100% in Settings; makeStyles, spacing/radius tokens, Ionicons wrapper (src/components/Icon.tsx), Avatar and Logo all scale. Website stays 100%.
+- Display size (phone app only): global scale (src/scale.ts) default 100% (reverted from 50%), options 50/75/100% in Settings; makeStyles, spacing/radius tokens, Ionicons wrapper (src/components/Icon.tsx), Avatar and Logo all scale. Website stays 100%.

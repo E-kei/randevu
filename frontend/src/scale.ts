@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 
 import { storage } from "@/src/utils/storage";
 
-const KEY = "display_scale";
+const KEY = "display_scale_v2"; // v2: reset everyone to full size
 export const SCALE_OPTIONS = [
   { value: 0.5, label: "50%" },
   { value: 0.75, label: "75%" },
@@ -13,7 +13,7 @@ export const SCALE_OPTIONS = [
 ] as const;
 
 const isWeb = Platform.OS === "web";
-export const DEFAULT_SCALE = isWeb ? 1 : 0.5;
+export const DEFAULT_SCALE = 1;
 
 let current: number = DEFAULT_SCALE;
 let raw = false;
