@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
@@ -9,7 +9,13 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { ErrorBoundary } from "@/src/components/error-boundary";
 import { queryClient } from "@/src/query-client";
-import { AuthProvider } from "@/src/auth";
+import { AuthProvider, useAuth } from "@/src/auth";
+
+// Screens mount only after the saved login is restored, so their first requests carry the token.
+function AuthReady({ children, fallback }: { children: React.ReactNode; fallback: React.ReactElement }) {
+  const { loading } = useAuth();
+  return loading ? fallback : <>{children}</>;
+}
 import { ToastProvider } from "@/src/toast";
 import { SettingsProvider } from "@/src/settings";
 import { useTheme } from "@/src/theme";
@@ -63,6 +69,7 @@ export default function RootLayout() {
               <SettingsProvider>
               <ToastProvider>
                 {ready ? (
+                  <AuthReady fallback={<View style={[styles.root, styles.center]}><ActivityIndicator color={colors.brandPrimary} /></View>}>
                   <WebShell>
                     <GuestGate />
                     <PushManager />
@@ -73,6 +80,7 @@ export default function RootLayout() {
                       <Stack.Screen name="compose" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
                     </Stack>
                   </WebShell>
+                  </AuthReady>
                 ) : (
                   <View style={[styles.root, styles.center]}>
                     <ActivityIndicator color={colors.brandPrimary} />

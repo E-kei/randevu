@@ -1195,14 +1195,9 @@ async def download(path: str, token: Optional[str] = None, authorization: Option
     rec = await db.files.find_one({"storage_path": path})
     if not rec:
         raise HTTPException(404, "File not found")
-    if raw:
-        decode_token(raw)  # any signed-in user can view shared post media
-    elif not (
-        await db.posts.find_one({"$or": [{"media_path": path}, {"squad_logo_path": path}]}, {"_id": 1})
-        or await db.users.find_one({"avatar_path": path}, {"_id": 1})
-    ):
-        # guests (website visitors) may only see public media: post media, squad logos and profile photos
+    if not raw:
         raise HTTPException(401, "Not authenticated")
+    decode_token(raw)  # any signed-in user can view shared post media
     if path in _file_cache:
         data, ctype = _file_cache[path]
     else:
