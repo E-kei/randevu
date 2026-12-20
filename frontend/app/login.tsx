@@ -139,11 +139,6 @@ export default function Login() {
             </Text>
           ) : null}
           <Button testID="auth-submit-button" label={mode === "login" ? "Enter the lobby" : "Create account"} loading={busy} onPress={submit} />
-          {isWeb ? (
-            <Pressable testID="continue-browsing-link" onPress={() => router.replace("/(tabs)")} style={styles.browse} hitSlop={6}>
-              <Text style={styles.browseText}>Just looking? Browse without an account</Text>
-            </Pressable>
-          ) : null}
         </Animated.View>
       </KeyboardAwareScrollView>
     </View>

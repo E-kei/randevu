@@ -273,14 +273,8 @@ GUEST = {"id": "", "username": "guest", "blocked": [], "games": [], "role": "gue
 
 
 async def optional_user(authorization: Optional[str] = Header(default=None)) -> dict:
-    """Signed-in user, or a read-only guest (website visitors can browse before signing in)."""
-    if not authorization or not authorization.lower().startswith("bearer "):
-        return GUEST
-    try:
-        uid = decode_token(authorization.split(" ", 1)[1])
-    except HTTPException:
-        return GUEST
-    return await db.users.find_one({"id": uid}, {"_id": 0}) or GUEST
+    """Sign-in is required to see any content."""
+    return await current_user(authorization)
 
 
 async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: Optional[List[str]] = None) -> dict:

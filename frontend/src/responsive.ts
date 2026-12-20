@@ -12,9 +12,9 @@ export function useLayout() {
   return { desktop, wide: desktop && width >= WIDE_MIN, width };
 }
 
-// Screens a visitor must be signed in to open on the website.
-export const AUTH_ONLY = ["/compose", "/activity", "/squads", "/settings", "/edit-profile", "/squad/", "/reports", "/verify", "/invite/"];
-export const isAuthOnlyPath = (p: string) => AUTH_ONLY.some((a) => (a.endsWith("/") ? p.startsWith(a) : p === a));
+// Screens a signed-out visitor may open; everything else requires sign-in.
+export const PUBLIC_PATHS = ["/login", "/forgot-password"];
+export const isAuthOnlyPath = (p: string) => !PUBLIC_PATHS.includes(p);
 
 // Screens that render full-bleed (no sidebar) on desktop.
 export const BARE_PATHS = ["/login", "/forgot-password"];

@@ -15,5 +15,5 @@ export default function Index() {
     );
   }
   // Website visitors land on the feed and can browse before signing in.
-  return <Redirect href={user || Platform.OS === "web" ? "/(tabs)" : "/login"} />;
+  return <Redirect href={user ? "/(tabs)" : "/login"} />;
 }

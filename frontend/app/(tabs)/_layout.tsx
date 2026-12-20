@@ -16,7 +16,7 @@ export default function TabsLayout() {
   const { desktop } = useLayout();
   const scale = useScale();
   // The phone app is sign-in first; the website lets visitors browse before signing in.
-  if (!isWeb && !loading && !user) return <Redirect href="/login" />;
+  if (!loading && !user) return <Redirect href="/login" />;
 
   if (usesNativeTabs) {
     return (
