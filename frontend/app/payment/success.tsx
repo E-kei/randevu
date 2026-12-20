@@ -31,8 +31,9 @@ export default function PaymentSuccess() {
         setBadgeId(d.lookup_key?.replace(/^badge_/, "") ?? null);
         if (d.payment_status === "paid") return setState("paid");
         if (d.payment_status === "failed" || d.payment_status === "expired") return setState(d.payment_status);
-      } catch {
-        return setState("failed");
+      } catch (e: any) {
+        if (e?.status === 404) return setState("failed");
+        // temporary network/server error: keep checking instead of claiming nothing was charged
       }
       if (++tries < 10) timer = setTimeout(poll, 2000);
       else setState("pending");

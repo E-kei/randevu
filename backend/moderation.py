@@ -114,7 +114,13 @@ async def has_nudity(jpegs: list[bytes]) -> bool:
     except Exception as e:
         logger.error("nudity check failed: %s", str(e)[:200])
         raise HTTPException(503, "We couldn't safety-check this upload right now. Please try again in a moment")
-    return str(reply).strip().upper().startswith("YES")
+    verdict = str(reply).strip().upper()
+    if verdict.startswith("NO"):
+        return False
+    if verdict.startswith("YES"):
+        return True
+    logger.error("nudity check gave an unclear answer: %s", verdict[:40])
+    raise HTTPException(503, "We couldn't safety-check this upload right now. Please try again in a moment")
 
 
 # ---------- alerts ----------

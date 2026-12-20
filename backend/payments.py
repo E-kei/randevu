@@ -100,20 +100,26 @@ def make_router(db, current_user, catalog: list, fulfil, pre_check) -> tuple[API
         return {"checkout_url": session.url, "session_id": session.id}
 
     async def mark_paid(s: dict) -> None:
-        res = await db.payment_transactions.update_one(
+        await db.payment_transactions.update_one(
             {"session_id": s["id"], "payment_status": {"$in": OPEN}},
             {"$set": {"status": "completed", "payment_status": "paid", "stripe_customer_id": s.get("customer"),
                       "stripe_payment_intent_id": s.get("payment_intent"), "updated_at": now()}})
-        if res.modified_count:
-            tx = await db.payment_transactions.find_one({"session_id": s["id"]}, {"_id": 0})
-            await fulfil(tx["user_id"], tx["lookup_key"])
+        tx = await db.payment_transactions.find_one({"session_id": s["id"], "payment_status": "paid"}, {"_id": 0})
+        if not tx:
+            meta = s.get("metadata") or {}
+            if not (meta.get("user_id") and meta.get("lookup_key")):
+                return
+            tx = {"user_id": meta["user_id"], "lookup_key": meta["lookup_key"], "fulfilled": False}
+        if not tx.get("fulfilled"):
+            await fulfil(tx["user_id"], tx["lookup_key"])  # idempotent grant, retried until it succeeds
+            await db.payment_transactions.update_one({"session_id": s["id"]}, {"$set": {"fulfilled": True}})
 
     @router.get("/payments/status/{session_id}")
     async def payment_status(session_id: str):
         record = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
         if not record:
             raise HTTPException(404, "Payment not found")
-        if record["payment_status"] in OPEN:
+        if record["payment_status"] in OPEN or (record["payment_status"] == "paid" and not record.get("fulfilled")):
             stripe_ready()
             try:
                 s = await run_in_threadpool(stripe.checkout.Session.retrieve, session_id)
