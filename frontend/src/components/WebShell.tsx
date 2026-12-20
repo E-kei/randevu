@@ -40,6 +40,7 @@ function Sidebar() {
     { key: "arena", label: "Arena", icon: "trophy", href: "/arena", match: (p) => p === "/arena" },
     { key: "lfg", label: "Find a Squad", icon: "people", href: "/lfg", match: (p) => p === "/lfg" },
     { key: "help", label: "Help Hub", icon: "help-buoy", href: "/help", match: (p) => p === "/help" },
+    { key: "store", label: "Badge Store", icon: "diamond", href: "/store", match: (p) => p === "/store" },
     { key: "activity", label: "Activity", icon: "notifications", href: "/activity", match: (p) => p === "/activity", authOnly: true, badge: unread.data?.count },
     { key: "squads", label: "My Squads", icon: "chatbox-ellipses", href: "/squads", match: (p) => p === "/squads" || p.startsWith("/squad/"), authOnly: true },
     ...(user ? [{ key: "profile", label: "Profile", icon: "person", href: `/user/${user.id}`, match: (p: string) => p === `/user/${user.id}` }] : []),

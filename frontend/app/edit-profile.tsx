@@ -93,6 +93,7 @@ export default function EditProfile() {
         ) : (
           <Text style={styles.hint} testID="edit-no-badges">You don't have any badges yet. Admins award badges like Pro Player, Streamer and Coach.</Text>
         )}
+        <Button testID="edit-get-badges" small variant="ghost" icon="diamond-outline" label="Get exclusive badges" onPress={() => router.push("/store")} />
         <Text style={styles.label}>BIO</Text>
         <TextInput testID="edit-bio-input" value={bio} onChangeText={setBio} maxLength={200} multiline placeholder="Main, rank, vibe…" placeholderTextColor={colors.muted} style={styles.input} />
         <Text style={styles.label}>YOUR GAMES · SHAPES YOUR FOR YOU FEED</Text>

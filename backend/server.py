@@ -29,6 +29,8 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 from email_service import send_email, code_email_html  # noqa: E402  (needs env loaded)
+import moderation  # noqa: E402
+import payments  # noqa: E402
 
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
@@ -124,6 +126,14 @@ BADGES = [
     {"id": "og", "label": "OG Member", "icon": "flame", "color": "#FF5252"},
     {"id": "helper", "label": "Top Helper", "icon": "help-buoy", "color": "#40C4FF"},
 ]
+# Exclusive badges sold in the Pro Badge Store (price in cents). Edit here to change names or prices.
+STORE_BADGES = [
+    {"id": "legend", "label": "Legend", "icon": "diamond", "color": "#00E5FF", "price": 499},
+    {"id": "clutch_king", "label": "Clutch King", "icon": "flash", "color": "#FFEA00", "price": 299},
+    {"id": "neon_crown", "label": "Neon Crown", "icon": "star", "color": "#FF4081", "price": 199},
+]
+BADGES += [{k: b[k] for k in ("id", "label", "icon", "color")} for b in STORE_BADGES]
+STORE_BY_KEY = {f"badge_{b['id']}": b for b in STORE_BADGES}
 BADGE_IDS = {b["id"] for b in BADGES}
 BADGE_LABEL = {b["id"]: b["label"] for b in BADGES}
 CARD_FIELDS = {"_id": 0, "id": 1, "username": 1, "avatar_color": 1, "avatar_path": 1, "featured_badge": 1, "role": 1, "verified": 1}
@@ -206,6 +216,12 @@ class PostIn(BaseModel):
     video_url: Optional[str] = None
     lfg: Optional[LfgIn] = None
     help_type: Optional[Literal["guide", "stuck"]] = None
+
+
+class PostEditIn(BaseModel):
+    title: str = Field(default="", max_length=140)
+    body: str = Field(default="", max_length=5000)
+    game: Optional[str] = Field(default=None, max_length=60)
 
 
 class CommentIn(BaseModel):
@@ -304,6 +320,8 @@ async def register(data: RegisterIn):
         raise HTTPException(409, "Email is already registered")
     if await db.users.find_one({"username_lower": data.username.lower()}):
         raise HTTPException(409, "Username is taken")
+    if moderation.find_hate(data.username.replace("_", " ")) or moderation.find_hate(data.username):
+        raise HTTPException(400, "Please pick a different username")
     u = await create_user(data.username, data.email, data.password, data.games[:20])
     return {"token": make_token(u["id"]), "user": await user_public(u)}
 
@@ -372,6 +390,8 @@ async def me(user=Depends(current_user)):
 @api.put("/users/me")
 async def update_me(data: UserUpdate, user=Depends(current_user)):
     upd = {k: v for k, v in data.model_dump().items() if v is not None}
+    if upd.get("bio"):
+        await moderation.check_text(db, user, "profile bio", upd["bio"])
     if "avatar_path" in upd:
         if upd["avatar_path"] == "":
             upd["avatar_path"] = None
@@ -628,6 +648,7 @@ async def create_post(data: PostIn, user=Depends(current_user)):
         f = await db.files.find_one({"storage_path": data.media_path, "owner_id": user["id"]})
         if not f:
             raise HTTPException(400, "Unknown media")
+    await moderation.check_text(db, user, "post", data.title, data.body, data.game)
     doc = {
         "id": str(uuid.uuid4()), "author_id": user["id"], "category": data.category, "title": data.title.strip(),
         "body": data.body.strip(), "game": data.game.strip(), "media_path": data.media_path,
@@ -662,6 +683,29 @@ async def delete_post(post_id: str, user=Depends(current_user)):
     await db.notifications.delete_many({"post_id": post_id})
     await db.messages.delete_many({"post_id": post_id})
     return {"ok": True}
+
+
+@api.put("/posts/{post_id}")
+async def edit_post(post_id: str, data: PostEditIn, user=Depends(current_user)):
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not d:
+        raise HTTPException(404, "Post not found")
+    if d["author_id"] != user["id"]:
+        raise HTTPException(403, "You can only edit your own posts")
+    title, body = data.title.strip(), data.body.strip()
+    game = d.get("game", "") if data.game is None else data.game.strip()
+    if not (title or body or d.get("media_path") or d.get("video_url")):
+        raise HTTPException(400, "Post needs some content")
+    if d["category"] in ("forum", "help") and not title:
+        raise HTTPException(400, "This post needs a title")
+    if d["category"] == "lfg" and not game:
+        raise HTTPException(400, "Tell squads which game you're playing")
+    if URL_RE.search(f"{title} {body}") and not user.get("verified"):
+        raise HTTPException(403, "Verify your account to post links and videos")
+    await moderation.check_text(db, user, "post edit", title, body, game)
+    await db.posts.update_one({"id": post_id}, {"$set": {"title": title, "body": body, "game": game, "edited_at": now_iso()}})
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    return (await serialize_posts([d], user["id"]))[0]
 
 
 @api.post("/posts/{post_id}/like")
@@ -765,6 +809,7 @@ async def set_squad_logo(post_id: str, data: LogoIn, user=Depends(current_user))
 @api.post("/squads/{post_id}/messages")
 async def send_message(post_id: str, data: MessageIn, user=Depends(current_user)):
     d = await squad_for_member(post_id, user["id"])
+    await moderation.check_text(db, user, "squad chat", data.body)
     m = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
     await db.messages.insert_one(m)
     m.pop("_id", None)
@@ -788,12 +833,27 @@ async def list_comments(post_id: str, user=Depends(optional_user)):
 async def add_comment(post_id: str, data: CommentIn, user=Depends(current_user)):
     if not (p := await db.posts.find_one({"id": post_id}, {"author_id": 1})):
         raise HTTPException(404, "Post not found")
+    await moderation.check_text(db, user, "comment", data.body)
     c = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
     await db.comments.insert_one(c)
     await notify(p["author_id"], user["id"], "comment", post_id, c["body"])
     c.pop("_id", None)
     await db.posts.update_one({"id": post_id}, {"$inc": {"comment_count": 1}})
     return {**c, "author": author_card(user)}
+
+
+@api.delete("/comments/{comment_id}")
+async def delete_comment(comment_id: str, user=Depends(current_user)):
+    c = await db.comments.find_one({"id": comment_id}, {"_id": 0})
+    if not c:
+        raise HTTPException(404, "Comment not found")
+    p = await db.posts.find_one({"id": c["post_id"]}, {"_id": 0, "author_id": 1})
+    if user["id"] not in (c["author_id"], (p or {}).get("author_id")) and user.get("role") != "admin":
+        raise HTTPException(403, "You can't delete this comment")
+    if (await db.comments.delete_one({"id": comment_id})).deleted_count:
+        await db.posts.update_one({"id": c["post_id"]}, {"$inc": {"comment_count": -1}})
+        await db.reports.update_many({"target_id": comment_id, "status": "open"}, {"$set": {"status": "removed", "resolved_by": user["id"]}})
+    return {"ok": True}
 
 
 # ---------------- Account security: email codes, reset, verification ----------------
@@ -1095,15 +1155,27 @@ MAX_UPLOAD = 60 * 1024 * 1024
 
 @api.post("/upload")
 async def upload(file: UploadFile = File(...), user=Depends(current_user)):
-    ctype = file.content_type or "application/octet-stream"
-    if not (ctype.startswith("image/") or ctype.startswith("video/")):
-        raise HTTPException(400, "Only images and videos are allowed")
-    if ctype.startswith("video/") and not user.get("verified"):
+    ctype = (file.content_type or "application/octet-stream").lower()
+    if not (ctype.startswith("image/") or ctype in moderation.VIDEO_TYPES):
+        raise HTTPException(400, "Only images (JPG, PNG, WEBP, GIF) and videos (MP4, MOV, WEBM) are allowed")
+    is_video = ctype.startswith("video/")
+    if is_video and not user.get("verified"):
         raise HTTPException(403, "Verify your account to post links and videos")
     data = await file.read()
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "File too large (max 60MB)")
-    ext = (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ("mp4" if ctype.startswith("video/") else "jpg")
+    if is_video:
+        frames = await run_in_threadpool(moderation.video_frames, data)
+    else:
+        ctype, preview = await run_in_threadpool(moderation.sniff_image, data)
+        frames = [preview]
+    if await moderation.has_nudity(frames):
+        kind = "video" if is_video else "picture"
+        await moderation.alert(
+            db, user, "nudity", f"tried to upload a {kind} that appears to contain nudity.",
+            f"Your {kind} was blocked and not posted because it appears to contain nudity. Repeated attempts may get your account removed.")
+        raise HTTPException(422, f"This {kind} appears to contain nudity, so it wasn't posted. Our moderators have been notified")
+    ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "video/quicktime": "mov", "video/webm": "webm"}.get(ctype, "mp4")
     path = f"{APP_NAME}/uploads/{user['id']}/{uuid.uuid4()}.{ext}"
     result = await run_in_threadpool(put_object, path, data, ctype)
     await db.files.insert_one({
@@ -1144,8 +1216,11 @@ async def download(path: str, token: Optional[str] = None, authorization: Option
         if len(data) <= MAX_UPLOAD:
             _cache_put(path, data, ctype)
     media_type = rec.get("content_type", ctype)
+    if media_type not in ("image/jpeg", "image/png", "image/webp", "image/gif") and media_type not in moderation.VIDEO_TYPES:
+        media_type = "application/octet-stream"  # never serve active content (e.g. SVG/HTML) from the app origin
     size = len(data)
-    base_headers = {"Cache-Control": "private, max-age=86400", "Accept-Ranges": "bytes"}
+    base_headers = {"Cache-Control": "private, max-age=86400", "Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff",
+                    "Content-Security-Policy": "default-src 'none'; sandbox"}
     m = re.match(r"bytes=(\d*)-(\d*)", range_header or "")
     if m and (m.group(1) or m.group(2)):
         if m.group(1):
@@ -1277,7 +1352,38 @@ async def seed():
         })
 
 
+# ---------------- Pro Badge Store ----------------
+@api.get("/store/badges")
+async def store_badges(user=Depends(optional_user)):
+    owned = set(user.get("badges", []))
+    return [{**b, "lookup_key": f"badge_{b['id']}", "owned": b["id"] in owned} for b in STORE_BADGES]
+
+
+async def _badge_pre_check(user: dict, lookup_key: str) -> None:
+    b = STORE_BY_KEY.get(lookup_key)
+    if not b:
+        raise HTTPException(400, "Unknown badge")
+    if b["id"] in user.get("badges", []):
+        raise HTTPException(400, "You already own this badge")
+
+
+async def _grant_badge(user_id: str, lookup_key: str) -> None:
+    b = STORE_BY_KEY.get(lookup_key)
+    if not b:
+        return
+    await db.users.update_one({"id": user_id}, {"$addToSet": {"badges": b["id"]}})
+    await db.users.update_one({"id": user_id, "featured_badge": {"$in": [None, ""]}}, {"$set": {"featured_badge": b["id"]}})
+
+
+BADGE_CATALOG = [
+    {"emergent_product_id": f"badge_{b['id']}", "name": f"{b['label']} badge", "tax_code": "txcd_10000000",
+     "prices": [{"lookup_key": f"badge_{b['id']}", "amount": b["price"], "currency": "usd"}]}
+    for b in STORE_BADGES
+]
+payments_router, sync_payments_catalog = payments.make_router(db, current_user, BADGE_CATALOG, _grant_badge, _badge_pre_check)
+
 app.include_router(api)
+app.include_router(payments_router)
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -1289,6 +1395,7 @@ async def startup():
         await seed()
     except Exception as e:
         logger.error("seed failed: %s", e)
+    await sync_payments_catalog()
     try:
         await run_in_threadpool(init_storage)
     except Exception as e:

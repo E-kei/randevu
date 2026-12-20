@@ -16,6 +16,8 @@ import { Avatar, StackHeader } from "@/src/components/ui";
 import { BadgeIcon } from "@/src/components/Badge";
 
 import { TypewriterText } from "@/src/components/TypewriterText";
+import { ModerationSheet } from "@/src/components/Sheet";
+import { EditPostPanel } from "@/src/components/EditPostPanel";
 
 export default function PostDetail() {
   const styles = useStyles();
@@ -29,6 +31,9 @@ export default function PostDetail() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [confirmComment, setConfirmComment] = useState<string | null>(null);
+  const [modTarget, setModTarget] = useState<{ type: "comment"; id: string; userId: string; username: string } | null>(null);
 
   const post = useQuery({ queryKey: ["post", id], queryFn: () => api<Post>(`/posts/${id}`) });
   const comments = useQuery({ queryKey: ["comments", id], queryFn: () => api<Comment[]>(`/posts/${id}/comments`) });
@@ -65,18 +70,44 @@ export default function PostDetail() {
   };
 
   const canDelete = post.data && (post.data.author.id === user?.id || user?.role === "admin");
+  const canEdit = post.data && post.data.author.id === user?.id;
+  const canDeleteComment = (c: Comment) => !!user && (c.author.id === user.id || post.data?.author.id === user.id || user.role === "admin");
+
+  const removeComment = async (c: Comment) => {
+    if (confirmComment !== c.id) {
+      setConfirmComment(c.id);
+      setTimeout(() => setConfirmComment((x) => (x === c.id ? null : x)), 3000);
+      return;
+    }
+    try {
+      await api(`/comments/${c.id}`, { method: "DELETE" });
+      setConfirmComment(null);
+      await Promise.all([comments.refetch(), post.refetch()]);
+      qc.invalidateQueries({ queryKey: ["posts"] });
+      toast("Comment deleted", { type: "success" });
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+    }
+  };
 
   return (
     <View style={styles.root}>
       <StackHeader
         title={post.data?.category === "forum" ? "Thread" : "Post"}
         right={
-          canDelete ? (
-            <Pressable testID="post-delete-button" onPress={remove} style={styles.delete} hitSlop={6}>
-              <Ionicons name="trash-outline" size={18} color={colors.error} />
-              {confirmDelete ? <Text style={styles.deleteText}>Confirm</Text> : null}
-            </Pressable>
-          ) : null
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            {canEdit ? (
+              <Pressable testID="post-edit-button" onPress={() => setEditing((e) => !e)} style={styles.delete} hitSlop={6}>
+                <Ionicons name="create-outline" size={19} color={colors.onSurface} />
+              </Pressable>
+            ) : null}
+            {canDelete ? (
+              <Pressable testID="post-delete-button" onPress={remove} style={styles.delete} hitSlop={6}>
+                <Ionicons name="trash-outline" size={18} color={colors.error} />
+                {confirmDelete ? <Text style={styles.deleteText}>Confirm</Text> : null}
+              </Pressable>
+            ) : null}
+          </View>
         }
       />
       <KeyboardAvoidingView behavior="translate-with-padding" style={{ flex: 1 }}>
@@ -93,7 +124,20 @@ export default function PostDetail() {
             keyExtractor={(c) => c.id}
             ListHeaderComponent={
               <View>
-                <PostCard post={post.data} full />
+                {editing ? (
+                  <EditPostPanel
+                    post={post.data}
+                    onDone={(p) => {
+                      setEditing(false);
+                      if (p) {
+                        qc.setQueryData(["post", id], p);
+                        qc.invalidateQueries({ queryKey: ["posts"] });
+                      }
+                    }}
+                  />
+                ) : (
+                  <PostCard key={`${post.data.title}|${post.data.body}`} post={post.data} full />
+                )}
                 <Text style={styles.section}>
                   {post.data.comment_count} {post.data.category === "forum" ? "REPLIES" : "COMMENTS"}
                 </Text>
@@ -111,6 +155,17 @@ export default function PostDetail() {
                   </Text>
                   <TypewriterText id={item.id} text={item.body} style={styles.cBody} />
                 </View>
+                {canDeleteComment(item) ? (
+                  <Pressable testID={`comment-delete-${item.id}`} onPress={() => removeComment(item)} style={styles.cAction} hitSlop={6}>
+                    <Ionicons name="trash-outline" size={16} color={colors.error} />
+                    {confirmComment === item.id ? <Text style={styles.cConfirm}>Confirm</Text> : null}
+                  </Pressable>
+                ) : null}
+                {item.author.id !== user?.id ? (
+                  <Pressable testID={`comment-report-${item.id}`} onPress={() => setModTarget({ type: "comment", id: item.id, userId: item.author.id, username: item.author.username })} style={styles.cAction} hitSlop={6}>
+                    <Ionicons name="flag-outline" size={16} color={colors.muted} />
+                  </Pressable>
+                ) : null}
               </Animated.View>
             )}
             contentContainerStyle={{ paddingBottom: spacing.lg }}
@@ -132,6 +187,7 @@ export default function PostDetail() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      <ModerationSheet target={modTarget} onClose={() => setModTarget(null)} />
     </View>
   );
 }
@@ -149,5 +205,7 @@ const useStyles = makeStyles((c) => ({
   input: { flex: 1, minHeight: 44, maxHeight: 120, borderRadius: radius.lg, backgroundColor: c.surfaceTertiary, paddingHorizontal: spacing.lg, paddingTop: 12, paddingBottom: 12, color: c.onSurface, fontFamily: fonts.body, fontSize: 15 },
   send: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
   delete: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 44, paddingHorizontal: spacing.sm },
+  cAction: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 32, minWidth: 32, justifyContent: "center" },
+  cConfirm: { fontFamily: fonts.display, color: c.error, fontSize: 12 },
   deleteText: { fontFamily: fonts.display, color: c.error, fontSize: 14 },
 }));

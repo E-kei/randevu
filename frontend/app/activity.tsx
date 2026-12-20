@@ -20,6 +20,7 @@ const META: Record<Activity["type"], { icon: string; verb: string }> = {
   join: { icon: "people", verb: "joined your squad" },
   message: { icon: "chatbubbles", verb: "messaged in" },
   badge: { icon: "ribbon", verb: "awarded you a badge" },
+  moderation: { icon: "warning", verb: "· content blocked" },
 };
 
 export default function ActivityScreen() {
@@ -38,7 +39,7 @@ export default function ActivityScreen() {
   }, [q.data, qc]);
 
   const open = (a: Activity) => {
-    if (a.type === "follow") router.push(`/user/${a.actor.id}`);
+    if (a.type === "follow" || (a.type === "moderation" && a.actor.id !== user?.id)) router.push(`/user/${a.actor.id}`);
     else if (a.type === "badge" && user) router.push(`/user/${user.id}`);
     else if (a.type === "message" && a.post_id) router.push(`/squad/${a.post_id}`);
     else if (a.post_id) router.push(`/post/${a.post_id}`);
@@ -76,9 +77,9 @@ export default function ActivityScreen() {
                     <Text style={styles.actor}>@{item.actor.username}</Text> {m.verb}
                     {item.post_title && item.type !== "like" && item.type !== "follow" && item.type !== "join" ? <Text style={styles.post}> {item.post_title}</Text> : null}
                   </Text>
-                  {item.type === "badge" ? (
-                    <Text style={[styles.snippet, { color: colors.brandPrimary }]} numberOfLines={1}>
-                      {item.text}
+                  {item.type === "badge" || item.type === "moderation" ? (
+                    <Text style={[styles.snippet, { color: item.type === "moderation" ? colors.error : colors.brandPrimary }]} numberOfLines={2} testID={`activity-text-${item.id}`}>
+                      {item.type === "moderation" && item.actor.id !== user?.id ? `@${item.actor.username} ${item.text}` : item.text}
                     </Text>
                   ) : item.text ? (
                     <Text style={styles.snippet} numberOfLines={1}>

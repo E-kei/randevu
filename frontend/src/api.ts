@@ -11,7 +11,7 @@ export type Lfg = { platform: string; rank: string; slots: number; mic: boolean;
 export type Category = "general" | "forum" | "highlight" | "esports" | "news" | "lfg" | "help";
 export type Activity = {
   id: string;
-  type: "like" | "comment" | "follow" | "join" | "message" | "badge";
+  type: "like" | "comment" | "follow" | "join" | "message" | "badge" | "moderation";
   read: boolean;
   created_at: string;
   text: string;
@@ -65,6 +65,7 @@ export type User = {
 };
 export type Comment = { id: string; post_id: string; body: string; created_at: string; author: Author };
 export type NewsItem = { id: string; title: string; summary: string; link: string; image: string | null; source: string; published_at: string };
+export type StoreBadge = { id: string; label: string; icon: string; color: string; price: number; lookup_key: string; owned: boolean };
 
 let onAuthRequired: (() => void) | null = null;
 export const setAuthRequiredHandler = (fn: (() => void) | null) => {
