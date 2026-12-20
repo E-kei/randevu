@@ -1,4 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
@@ -34,13 +35,20 @@ LogBox.ignoreAllLogs(true);
 
 export default function RootLayout() {
   const { colors } = useTheme();
-  const [loaded] = useFonts({
+  const [loaded, fontError] = useFonts({
     "Rajdhani-Bold": require("../assets/fonts/Rajdhani-Bold.ttf"),
     "Rajdhani-SemiBold": require("../assets/fonts/Rajdhani-SemiBold.ttf"),
     "IBMPlexSans-Regular": require("../assets/fonts/IBMPlexSans-Regular.ttf"),
     "IBMPlexSans-Medium": require("../assets/fonts/IBMPlexSans-Medium.ttf"),
     "IBMPlexSans-SemiBold": require("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
   });
+  // A slow first font download must never block the app: continue on error or after 3s (fonts swap in when ready).
+  const [fontWaitOver, setFontWaitOver] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setFontWaitOver(true), 3000);
+    return () => clearTimeout(t);
+  }, []);
+  const ready = loaded || !!fontError || fontWaitOver;
 
   // One app level ErrorBoundary; a render crash shows a reload screen
   // instead of a blank app. GestureHandlerRootView must wrap the whole tree
@@ -54,7 +62,7 @@ export default function RootLayout() {
             <AuthProvider>
               <SettingsProvider>
               <ToastProvider>
-                {loaded ? (
+                {ready ? (
                   <WebShell>
                     <GuestGate />
                     <PushManager />

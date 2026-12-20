@@ -41,30 +41,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      // Returning from Google sign-in: handle the session_id before any stored token.
-      const sid = readWebSessionId() ?? (Platform.OS !== "web" ? extractSessionId(await Linking.getInitialURL()) : null);
-      if (sid) {
-        try {
-          if (await exchange(sid)) {
+      try {
+        // Returning from Google sign-in: handle the session_id before any stored token.
+        const sid = readWebSessionId() ?? (Platform.OS !== "web" ? extractSessionId(await Linking.getInitialURL()) : null);
+        if (sid) {
+          try {
+            if (await exchange(sid)) {
+              cleanWebSessionId();
+              return;
+            }
+          } catch {
             cleanWebSessionId();
-            setLoading(false);
-            return;
           }
-        } catch {
-          cleanWebSessionId();
         }
-      }
-      const t = await storage.secureGet(TOKEN_KEY, null as string | null);
-      if (t) {
-        setApiToken(t);
-        try {
-          setUser(await api<User>("/auth/me"));
-        } catch {
-          setApiToken(null);
-          await storage.secureRemove(TOKEN_KEY);
+        const t = await storage.secureGet(TOKEN_KEY, null as string | null);
+        if (t) {
+          setApiToken(t);
+          try {
+            // A slow server must not hold the app on the spinner: give up after 8s and keep the saved login.
+            const me = await Promise.race([
+              api<User>("/auth/me"),
+              new Promise<never>((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { timeout: true })), 8000)),
+            ]);
+            setUser(me);
+          } catch (e: any) {
+            if (!e?.timeout && (e?.status === 401 || e?.status === 404)) {
+              setApiToken(null);
+              await storage.secureRemove(TOKEN_KEY);
+            } else {
+              api<User>("/auth/me").then(setUser).catch(() => {});
+            }
+          }
         }
+      } catch {
+        // never leave the app stuck on the loading screen
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     })();
   }, []);
 
