@@ -1234,6 +1234,8 @@ async def seed():
         # If ADMIN_PASSWORD is missing, use a random one (reset it via "Forgot password" with ADMIN_EMAIL).
         admin_pw = os.environ.get("ADMIN_PASSWORD") or secrets.token_urlsafe(24)
         admin = await create_user("RandevuAdmin", admin_email, admin_pw, ["Valorant", "League of Legends"], role="admin", bio="Keeping the lobby clean.", verified=True)
+    elif admin.get("role") != "admin":
+        await db.users.update_one({"id": admin["id"]}, {"$set": {"role": "admin"}})
     demo = await db.users.find_one({"email": "demo@randevu.gg"})
     if not demo:
         demo = await create_user("NeonViper", "demo@randevu.gg", "Demo@12345", ["Valorant", "Apex Legends", "Fortnite"], bio="Duelist main. Clutch or kick.", verified=True)

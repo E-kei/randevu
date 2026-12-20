@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
@@ -30,6 +30,16 @@ export default function EditProfile() {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [badge, setBadge] = useState<string | null>(user?.featured_badge ?? null);
   const owned = user?.badges ?? [];
+  const loadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!user || loadedFor.current === user.id) return;
+    loadedFor.current = user.id;
+    setBio(user.bio ?? "");
+    setGames(user.games ?? []);
+    setPlatforms(user.platforms ?? []);
+    setPhoto(user.avatar_path ?? null);
+    setBadge(user.featured_badge ?? null);
+  }, [user]);
 
   const pickPhoto = async () => {
     setPhotoBusy(true);
