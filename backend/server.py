@@ -1,116 +1,1301 @@
 import asyncio
-from contextlib import suppress
-from fastapi import FastAPI, APIRouter, Query
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import ASCENDING, DESCENDING, IndexModel
 import os
 import logging
-from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+import time
 import uuid
-from datetime import datetime, timezone
+import re
+import secrets
+import xml.etree.ElementTree as ET
+from contextlib import suppress
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import List, Optional, Literal
 
+import bcrypt
+import httpx
+import jwt
+import requests
+from dotenv import load_dotenv
+from fastapi import FastAPI, APIRouter, Query, HTTPException, Depends, UploadFile, File, Header, Response
+from fastapi.concurrency import run_in_threadpool
+from motor.motor_asyncio import AsyncIOMotorClient
+
+import push
+from pydantic import BaseModel, Field, EmailStr
+from pymongo import ASCENDING, DESCENDING, IndexModel
+from starlette.middleware.cors import CORSMiddleware
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+from email_service import send_email, code_email_html  # noqa: E402  (needs env loaded)
+
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# One entry per collection: every field a route filters, sorts or dedupes on. Add the index in the same edit as the query.
+JWT_SECRET = os.environ['JWT_SECRET']
+JWT_ALG = "HS256"
+TOKEN_DAYS = 30
+APP_NAME = os.environ['APP_NAME']
+EMERGENT_KEY = os.environ.get("EMERGENT_LLM_KEY")
+STORAGE_BASE = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com"
+STORAGE_URL = STORAGE_BASE.rstrip("/") + "/objstore/api/v1/storage"
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+
 INDEXES: dict[str, list[IndexModel]] = {
-    "status_checks": [
+    "users": [
         IndexModel([("id", ASCENDING)], name="id", unique=True),
-        IndexModel([("timestamp", DESCENDING)], name="timestamp_desc"),
+        IndexModel([("email", ASCENDING)], name="email", unique=True),
+        IndexModel([("username_lower", ASCENDING)], name="username_lower", unique=True),
+    ],
+    "posts": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("created_at", DESCENDING)], name="created_desc"),
+        IndexModel([("category", ASCENDING), ("created_at", DESCENDING)], name="cat_created"),
+        IndexModel([("author_id", ASCENDING), ("created_at", DESCENDING)], name="author_created"),
+        IndexModel([("game", ASCENDING)], name="game"),
+    ],
+    "comments": [
+        IndexModel([("post_id", ASCENDING), ("created_at", ASCENDING)], name="post_created"),
+    ],
+    "follows": [
+        IndexModel([("follower_id", ASCENDING), ("following_id", ASCENDING)], name="pair", unique=True),
+        IndexModel([("following_id", ASCENDING)], name="following"),
+    ],
+    "files": [
+        IndexModel([("storage_path", ASCENDING)], name="storage_path", unique=True),
+    ],
+    "notifications": [
+        IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created"),
+        IndexModel([("user_id", ASCENDING), ("read", ASCENDING)], name="user_read"),
+    ],
+    "email_codes": [
+        IndexModel([("user_id", ASCENDING), ("purpose", ASCENDING)], name="user_purpose"),
+    ],
+    "reports": [
+        IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status_created"),
+    ],
+    "messages": [
+        IndexModel([("post_id", ASCENDING), ("created_at", ASCENDING)], name="post_created"),
     ],
 }
 
 
 async def ensure_indexes() -> None:
     for collection, models in INDEXES.items():
-        for model in models:  # one at a time so a bad spec skips only itself
+        for model in models:
             try:
                 await db[collection].create_indexes([model])
-            except Exception as exc:  # never block boot on an index; the log line names what to fix
-                logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
+            except Exception as exc:
+                logger.error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
 
-# Create the main app without a prefix
+
 app = FastAPI()
 
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
+
+@app.get("/health", include_in_schema=False)
+@app.head("/health", include_in_schema=False)
+async def health():
+    return {"status": "ok"}
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+api = APIRouter(prefix="/api")
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+Category = Literal["general", "forum", "highlight", "esports", "news", "lfg", "help"]
+AVATAR_COLORS = ["#D4FF00", "#00E676", "#FF3D00", "#FFEA00", "#FF4081", "#18FFFF"]
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).sort("timestamp", -1).limit(limit).to_list(limit)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
 
-# Include the router in the main app
-app.include_router(api_router)
+# ---------------- Badges ----------------
+# Titles only an admin can award. Users pick one of theirs to show beside their name.
+BADGES = [
+    {"id": "pro", "label": "Pro Player", "icon": "trophy", "color": "#FFC233"},
+    {"id": "streamer", "label": "Streamer", "icon": "videocam", "color": "#B388FF"},
+    {"id": "creator", "label": "Content Creator", "icon": "sparkles", "color": "#FF4FD8"},
+    {"id": "moderator", "label": "Moderator", "icon": "shield-checkmark", "color": "#18FFFF"},
+    {"id": "champion", "label": "Tournament Champ", "icon": "medal", "color": "#FF9100"},
+    {"id": "coach", "label": "Coach", "icon": "school", "color": "#69F0AE"},
+    {"id": "og", "label": "OG Member", "icon": "flame", "color": "#FF5252"},
+    {"id": "helper", "label": "Top Helper", "icon": "help-buoy", "color": "#40C4FF"},
+]
+BADGE_IDS = {b["id"] for b in BADGES}
+BADGE_LABEL = {b["id"]: b["label"] for b in BADGES}
+CARD_FIELDS = {"_id": 0, "id": 1, "username": 1, "avatar_color": 1, "avatar_path": 1, "featured_badge": 1, "role": 1, "verified": 1}
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+def author_card(a: Optional[dict], fallback_id: str = "") -> dict:
+    """Compact user info shown next to posts, comments, messages and activity."""
+    a = a or {}
+    return {
+        "id": a.get("id", fallback_id), "username": a.get("username", "unknown"),
+        "avatar_color": a.get("avatar_color", AVATAR_COLORS[0]), "avatar_path": a.get("avatar_path"),
+        "badge": a.get("featured_badge"), "role": a.get("role", "user"), "verified": a.get("verified", False),
+    }
+
+
+# ---------------- Models ----------------
+class RegisterIn(BaseModel):
+    username: str = Field(min_length=3, max_length=20)
+    email: EmailStr
+    password: str = Field(min_length=8)
+    games: List[str] = []
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class UserPublic(BaseModel):
+    id: str
+    username: str
+    bio: str = ""
+    avatar_color: str
+    games: List[str] = []
+    platforms: List[str] = []
+    role: str = "user"
+    created_at: str
+    followers: int = 0
+    following: int = 0
+    posts: int = 0
+    is_following: bool = False
+    verified: bool = False
+    is_blocked: bool = False
+    avatar_path: Optional[str] = None
+    badges: List[str] = []
+    featured_badge: Optional[str] = None
+    has_password: bool = True
+
+class UserUpdate(BaseModel):
+    bio: Optional[str] = Field(default=None, max_length=200)
+    games: Optional[List[str]] = None
+    platforms: Optional[List[str]] = None
+    avatar_path: Optional[str] = Field(default=None, max_length=300)  # "" removes the photo
+    featured_badge: Optional[str] = Field(default=None, max_length=30)  # "" hides the badge
+
+
+class BadgeAwardIn(BaseModel):
+    badge: str
+    award: bool = True
+
+
+class LogoIn(BaseModel):
+    path: str = Field(default="", max_length=300)  # "" removes the logo
+
+
+class LfgIn(BaseModel):
+    platform: str = "PC"
+    rank: str = ""
+    slots: int = Field(default=4, ge=1, le=20)
+    mic: bool = True
+
+
+class PostIn(BaseModel):
+    category: Category = "general"
+    title: str = Field(default="", max_length=140)
+    body: str = Field(default="", max_length=5000)
+    game: str = Field(default="", max_length=60)
+    media_path: Optional[str] = None
+    media_type: Optional[Literal["image", "video"]] = None
+    video_url: Optional[str] = None
+    lfg: Optional[LfgIn] = None
+    help_type: Optional[Literal["guide", "stuck"]] = None
+
+
+class CommentIn(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+
+class MessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+
+# ---------------- Auth ----------------
+def hash_pw(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_pw(pw: str, h: Optional[str]) -> bool:
+    if not h:  # Google-only accounts have no password
+        return False
+    try:
+        return bcrypt.checkpw(pw.encode(), h.encode())
+    except Exception:
+        return False
+
+
+def make_token(user_id: str) -> str:
+    n = datetime.now(timezone.utc)
+    return jwt.encode({"sub": user_id, "iat": n, "exp": n + timedelta(days=TOKEN_DAYS)}, JWT_SECRET, algorithm=JWT_ALG)
+
+
+def decode_token(token: str) -> str:
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
+        return payload["sub"]
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, "Invalid or expired token")
+
+
+async def current_user(authorization: Optional[str] = Header(default=None)) -> dict:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Not authenticated")
+    uid = decode_token(authorization.split(" ", 1)[1])
+    user = await db.users.find_one({"id": uid}, {"_id": 0})
+    if not user:
+        raise HTTPException(401, "User not found")
+    return user
+
+
+GUEST = {"id": "", "username": "guest", "blocked": [], "games": [], "role": "guest"}
+
+
+async def optional_user(authorization: Optional[str] = Header(default=None)) -> dict:
+    """Signed-in user, or a read-only guest (website visitors can browse before signing in)."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return GUEST
+    try:
+        uid = decode_token(authorization.split(" ", 1)[1])
+    except HTTPException:
+        return GUEST
+    return await db.users.find_one({"id": uid}, {"_id": 0}) or GUEST
+
+
+async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: Optional[List[str]] = None) -> dict:
+    followers = await db.follows.count_documents({"following_id": u["id"]})
+    following = await db.follows.count_documents({"follower_id": u["id"]})
+    posts = await db.posts.count_documents({"author_id": u["id"]})
+    is_following = False
+    if viewer_id and viewer_id != u["id"]:
+        is_following = bool(await db.follows.find_one({"follower_id": viewer_id, "following_id": u["id"]}))
+    return UserPublic(
+        id=u["id"], username=u["username"], bio=u.get("bio", ""), avatar_color=u.get("avatar_color", AVATAR_COLORS[0]),
+        games=u.get("games", []), platforms=u.get("platforms", []), role=u.get("role", "user"),
+        created_at=u["created_at"], followers=followers, following=following, posts=posts, is_following=is_following,
+        verified=u.get("verified", False), is_blocked=bool(viewer_blocked and u["id"] in viewer_blocked),
+        avatar_path=u.get("avatar_path"), badges=[b for b in u.get("badges", []) if b in BADGE_IDS],
+        featured_badge=u.get("featured_badge"), has_password=bool(u.get("password_hash")),
+    ).model_dump()
+
+
+async def create_user(username: str, email: str, password: str, games: List[str], role: str = "user", bio: str = "", verified: bool = False) -> dict:
+    doc = {
+        "id": str(uuid.uuid4()), "username": username, "username_lower": username.lower(), "email": email.lower(),
+        "password_hash": hash_pw(password), "role": role, "bio": bio, "games": games, "platforms": [],
+        "avatar_color": AVATAR_COLORS[hash(username) % len(AVATAR_COLORS)], "created_at": now_iso(),
+        "verified": verified, "blocked": [],
+    }
+    await db.users.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.post("/auth/register")
+async def register(data: RegisterIn):
+    if not re.fullmatch(r"[A-Za-z0-9_]+", data.username):
+        raise HTTPException(400, "Username can only contain letters, numbers and _")
+    if await db.users.find_one({"email": data.email.lower()}):
+        raise HTTPException(409, "Email is already registered")
+    if await db.users.find_one({"username_lower": data.username.lower()}):
+        raise HTTPException(409, "Username is taken")
+    u = await create_user(data.username, data.email, data.password, data.games[:20])
+    return {"token": make_token(u["id"]), "user": await user_public(u)}
+
+
+@api.post("/auth/login")
+async def login(data: LoginIn):
+    u = await db.users.find_one({"email": data.email.lower()}, {"_id": 0})
+    if not u or not verify_pw(data.password, u.get("password_hash")):
+        raise HTTPException(401, "Incorrect email or password")
+    return {"token": make_token(u["id"]), "user": await user_public(u)}
+
+
+class GoogleSessionIn(BaseModel):
+    session_id: str = Field(min_length=4, max_length=500)
+
+
+EMERGENT_SESSION_URL = "https://api.emergent.sh/auth/v1/env/oauth/session-data"
+
+
+async def unique_username(name: str, email: str) -> str:
+    base = re.sub(r"[^A-Za-z0-9_]", "", (name or "").replace(" ", "")) or re.sub(r"[^A-Za-z0-9_]", "", email.split("@")[0])
+    base = (base or "Player")[:16]
+    if len(base) < 3:
+        base = (base + "Gamer")[:16]
+    cand = base
+    for _ in range(50):
+        if not await db.users.find_one({"username_lower": cand.lower()}, {"_id": 1}):
+            return cand
+        cand = f"{base}{uuid.uuid4().int % 10000}"[:20]
+    return f"Player{uuid.uuid4().hex[:8]}"
+
+
+@api.post("/auth/session")
+async def google_session(data: GoogleSessionIn):
+    """Emergent-managed Google sign-in: exchange the one-time session_id for an app token."""
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.get(EMERGENT_SESSION_URL, headers={"X-Session-ID": data.session_id})
+    except httpx.HTTPError:
+        raise HTTPException(401, "Google sign-in failed, please try again")
+    if r.status_code != 200:
+        raise HTTPException(401, "Google sign-in expired, please try again")
+    info = r.json()
+    email = str(info.get("email") or "").lower().strip()
+    if not email:
+        raise HTTPException(401, "Google account has no email")
+    u = await db.users.find_one({"email": email}, {"_id": 0})
+    if u:
+        # same email = same Randevu account; Google has verified the address
+        await db.users.update_one({"id": u["id"]}, {"$set": {"verified": True, "google_linked": True}})
+        u = await db.users.find_one({"id": u["id"]}, {"_id": 0})
+    else:
+        username = await unique_username(info.get("name", ""), email)
+        u = await create_user(username, email, "", [], verified=True)
+        await db.users.update_one({"id": u["id"]}, {"$set": {"password_hash": None, "google_linked": True}})
+        u = await db.users.find_one({"id": u["id"]}, {"_id": 0})
+    return {"token": make_token(u["id"]), "user": await user_public(u), "is_new": not u.get("games")}
+
+
+@api.get("/auth/me")
+async def me(user=Depends(current_user)):
+    return await user_public(user)
+
+
+# ---------------- Users ----------------
+@api.put("/users/me")
+async def update_me(data: UserUpdate, user=Depends(current_user)):
+    upd = {k: v for k, v in data.model_dump().items() if v is not None}
+    if "avatar_path" in upd:
+        if upd["avatar_path"] == "":
+            upd["avatar_path"] = None
+        else:
+            await require_own_image(upd["avatar_path"], user["id"])
+    if "featured_badge" in upd:
+        if upd["featured_badge"] == "":
+            upd["featured_badge"] = None
+        elif upd["featured_badge"] not in user.get("badges", []):
+            raise HTTPException(400, "You don't have that badge")
+    if upd:
+        await db.users.update_one({"id": user["id"]}, {"$set": upd})
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    return await user_public(u)
+
+
+async def require_own_image(path: str, user_id: str) -> None:
+    rec = await db.files.find_one({"storage_path": path}, {"_id": 0})
+    if not rec or rec.get("owner_id") != user_id or not str(rec.get("content_type", "")).startswith("image/"):
+        raise HTTPException(400, "Upload an image first")
+
+
+@api.get("/badges")
+async def list_badges():
+    return BADGES
+
+
+@api.get("/users/{user_id}")
+async def get_user(user_id: str, user=Depends(optional_user)):
+    u = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not u:
+        raise HTTPException(404, "User not found")
+    return await user_public(u, user["id"], user.get("blocked", []))
+
+
+@api.post("/users/{user_id}/follow")
+async def toggle_follow(user_id: str, user=Depends(current_user)):
+    if user_id == user["id"]:
+        raise HTTPException(400, "You can't follow yourself")
+    if not await db.users.find_one({"id": user_id}):
+        raise HTTPException(404, "User not found")
+    q = {"follower_id": user["id"], "following_id": user_id}
+    if await db.follows.find_one(q):
+        await db.follows.delete_one(q)
+        following = False
+    else:
+        await db.follows.insert_one({**q, "created_at": now_iso()})
+        following = True
+        await notify(user_id, user["id"], "follow")
+    return {"following": following, "followers": await db.follows.count_documents({"following_id": user_id})}
+
+
+# ---------------- Activity ----------------
+async def notify(recipient_id: str, actor_id: str, ntype: str, post_id: Optional[str] = None, text: str = ""):
+    if recipient_id == actor_id:
+        return
+    nid = str(uuid.uuid4())
+    await db.notifications.insert_one({
+        "id": nid, "user_id": recipient_id, "actor_id": actor_id, "type": ntype,
+        "post_id": post_id, "text": text[:140], "read": False, "created_at": now_iso(),
+    })
+    # Phone push (published iOS/Android builds only). Runs in the background so it never slows the request.
+    actor = await db.users.find_one({"id": actor_id}, {"_id": 0, "username": 1}) or {}
+    name = f"@{actor.get('username', 'someone')}"
+    snippet = text[:120]
+    data = {
+        "like": {"title": "New like", "message": f"{name} liked your post", "action_url": f"/post/{post_id}"},
+        "comment": {"title": f"{name} replied", "message": snippet or "New reply on your post", "action_url": f"/post/{post_id}"},
+        "follow": {"title": "New follower", "message": f"{name} started following you", "action_url": f"/user/{actor_id}"},
+        "join": {"title": "Squad update", "message": f"{name} joined your squad", "action_url": f"/post/{post_id}"},
+        "message": {"title": f"{name} in your squad", "message": snippet or "New message", "action_url": f"/squad/{post_id}"},
+        "badge": {"title": "You earned a badge", "message": f"{snippet} · show it beside your name in Edit profile", "action_url": f"/user/{recipient_id}"},
+    }.get(ntype)
+    if data:
+        task = asyncio.create_task(push.send_push_safe([recipient_id], data, idempotency_key=nid))
+        _push_tasks.add(task)
+        task.add_done_callback(_push_tasks.discard)
+
+
+_push_tasks: set = set()
+
+
+class RegisterPushIn(BaseModel):
+    platform: Literal["android", "ios"]
+    device_token: str = Field(min_length=8, max_length=4096)
+
+
+@api.post("/register-push", status_code=201)
+async def register_push(data: RegisterPushIn, user=Depends(current_user)):
+    """Links this phone to the signed-in user (user id comes from the token, never the body)."""
+    await push.register_device(user["id"], data.platform, data.device_token)
+    return {"status": "registered"}
+
+
+@api.get("/activity")
+async def list_activity(limit: int = Query(50, ge=1, le=100), user=Depends(current_user)):
+    docs = await db.notifications.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+    actor_ids = list({d["actor_id"] for d in docs})
+    post_ids = list({d["post_id"] for d in docs if d.get("post_id")})
+    actors = {a["id"]: author_card(a) async for a in db.users.find({"id": {"$in": actor_ids}}, CARD_FIELDS)}
+    posts = {p["id"]: p async for p in db.posts.find({"id": {"$in": post_ids}}, {"_id": 0, "id": 1, "title": 1, "body": 1, "category": 1})}
+    out = []
+    for d in docs:
+        p = posts.get(d.get("post_id") or "")
+        out.append({
+            "id": d["id"], "type": d["type"], "read": d["read"], "created_at": d["created_at"], "text": d.get("text", ""),
+            "post_id": d.get("post_id"), "post_title": (p.get("title") or p.get("body", "")[:60]) if p else None,
+            "post_category": p.get("category") if p else None,
+            "actor": actors.get(d["actor_id"], {"id": d["actor_id"], "username": "unknown", "avatar_color": AVATAR_COLORS[0]}),
+        })
+    return out
+
+
+@api.get("/activity/unread")
+async def unread_activity(user=Depends(current_user)):
+    return {"count": await db.notifications.count_documents({"user_id": user["id"], "read": False})}
+
+
+@api.post("/activity/read")
+async def read_activity(user=Depends(current_user)):
+    await db.notifications.update_many({"user_id": user["id"], "read": False}, {"$set": {"read": True}})
+    return {"ok": True}
+
+
+# ---------------- Posts ----------------
+async def serialize_posts(docs: List[dict], viewer_id: str) -> List[dict]:
+    author_ids = list({d["author_id"] for d in docs})
+    authors = {a["id"]: a async for a in db.users.find({"id": {"$in": author_ids}}, {"_id": 0, "password_hash": 0, "email": 0})}
+    with_comments = [d["id"] for d in docs if d.get("comment_count", 0) > 0]
+    latest: dict = {}
+    if with_comments:
+        viewer = await db.users.find_one({"id": viewer_id}, {"_id": 0, "blocked": 1}) or {}
+        match: dict = {"post_id": {"$in": with_comments}}
+        if viewer.get("blocked"):
+            match["author_id"] = {"$nin": viewer["blocked"]}
+        async for row in db.comments.aggregate([
+            {"$match": match},
+            {"$sort": {"created_at": -1}},
+            {"$group": {"_id": "$post_id", "body": {"$first": "$body"}, "author_id": {"$first": "$author_id"}, "created_at": {"$first": "$created_at"}}},
+        ]):
+            latest[row["_id"]] = row
+        c_authors = {a["id"]: a["username"] async for a in db.users.find({"id": {"$in": list({r["author_id"] for r in latest.values()})}}, {"_id": 0, "id": 1, "username": 1})}
+    out = []
+    for d in docs:
+        a = authors.get(d["author_id"], {})
+        lc = latest.get(d["id"])
+        latest_comment = {"body": lc["body"], "username": c_authors.get(lc["author_id"], "unknown"), "created_at": lc["created_at"]} if lc else None
+        likes = d.get("likes", [])
+        lfg = d.get("lfg")
+        if lfg:
+            joined = lfg.get("joined", [])
+            lfg = {**lfg, "joined_count": len(joined), "is_joined": viewer_id in joined}
+            lfg.pop("joined", None)
+            if d["author_id"] != viewer_id:
+                lfg.pop("invite_code", None)
+        out.append({
+            "id": d["id"], "category": d["category"], "title": d.get("title", ""), "body": d.get("body", ""),
+            "game": d.get("game", ""), "media_path": d.get("media_path"), "media_type": d.get("media_type"),
+            "video_url": d.get("video_url"), "lfg": lfg, "like_count": len(likes), "liked": viewer_id in likes,
+            "comment_count": d.get("comment_count", 0), "created_at": d["created_at"],
+            "help_type": d.get("help_type"), "solved": d.get("solved", False), "latest_comment": latest_comment,
+            "squad_logo_path": d.get("squad_logo_path"),
+            "author": author_card(a, d["author_id"]),
+        })
+    return out
+
+
+@api.get("/search")
+async def search(q: str = Query("", max_length=80), user=Depends(optional_user)):
+    """Find players (by gamertag) and posts (title, text or game). Open to signed-out website visitors."""
+    term = q.strip()
+    if len(term) < 2:
+        return {"users": [], "posts": []}
+    rx = {"$regex": re.escape(term), "$options": "i"}
+    blocked = user.get("blocked", [])
+    uq: dict = {"username": rx}
+    if blocked:
+        uq["id"] = {"$nin": blocked}
+    udocs = await db.users.find(uq, {"_id": 0}).limit(10).to_list(10)
+    users = [await user_public(u, user["id"] or None, blocked) for u in udocs]
+    pq: dict = {"$or": [{"title": rx}, {"body": rx}, {"game": rx}]}
+    if blocked:
+        pq["author_id"] = {"$nin": blocked}
+    pdocs = await db.posts.find(pq, {"_id": 0}).sort("created_at", -1).limit(30).to_list(30)
+    return {"users": users, "posts": await serialize_posts(pdocs, user["id"])}
+
+
+@api.get("/posts")
+async def list_posts(
+    category: Optional[str] = None, sort: Literal["new", "foryou", "top"] = "new", author_id: Optional[str] = None,
+    game: Optional[str] = None, help_type: Optional[str] = None, limit: int = Query(20, ge=1, le=50), skip: int = Query(0, ge=0),
+    user=Depends(optional_user),
+):
+    q: dict = {}
+    if user.get("blocked"):
+        q["author_id"] = {"$nin": user["blocked"]}
+    if help_type:
+        q["help_type"] = help_type
+    if category:
+        cats = category.split(",")
+        q["category"] = {"$in": cats} if len(cats) > 1 else cats[0]
+    if author_id:
+        if author_id in user.get("blocked", []):
+            return []
+        q["author_id"] = author_id
+    if game:
+        q["game"] = {"$regex": f"^{re.escape(game)}$", "$options": "i"}
+    if sort == "foryou":
+        following = [f["following_id"] async for f in db.follows.find({"follower_id": user["id"]})]
+        games = user.get("games", [])
+        interest = []
+        if following:
+            interest.append({"author_id": {"$in": following}})
+        if games:
+            interest.append({"game": {"$in": [re.compile(f"^{re.escape(g)}$", re.I) for g in games]}})
+        if interest:
+            q["$or"] = interest
+        docs = await db.posts.find(q, {"_id": 0}).sort("created_at", -1).limit(200).to_list(200)
+        now = datetime.now(timezone.utc)
+
+        def score(d):
+            age_h = max((now - datetime.fromisoformat(d["created_at"])).total_seconds() / 3600, 0)
+            return (len(d.get("likes", [])) * 2 + d.get("comment_count", 0) * 3 + 1) / ((age_h + 2) ** 1.3)
+
+        docs.sort(key=score, reverse=True)
+        docs = docs[skip: skip + limit]
+    elif sort == "top":
+        docs = await db.posts.find(q, {"_id": 0}).sort("created_at", -1).limit(300).to_list(300)
+        docs.sort(key=lambda d: (len(d.get("likes", [])) * 2 + d.get("comment_count", 0) * 3, d["created_at"]), reverse=True)
+        docs = docs[skip: skip + limit]
+    else:
+        docs = await db.posts.find(q, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
+    return await serialize_posts(docs, user["id"])
+
+
+@api.post("/posts")
+async def create_post(data: PostIn, user=Depends(current_user)):
+    if not (data.title.strip() or data.body.strip() or data.media_path or data.video_url):
+        raise HTTPException(400, "Post needs some content")
+    if data.category == "forum" and not data.title.strip():
+        raise HTTPException(400, "Forum threads need a title")
+    if data.category == "highlight" and not (data.media_path or data.video_url):
+        raise HTTPException(400, "Highlights need a clip or a video link")
+    if data.category == "lfg" and not data.game.strip():
+        raise HTTPException(400, "Tell squads which game you're playing")
+    if data.category == "help" and not data.title.strip():
+        raise HTTPException(400, "Give your help post a title")
+    if data.video_url and data.video_url.strip() and not re.match(r"^https?://\S+$", data.video_url.strip()):
+        raise HTTPException(400, "Video link must be a valid http(s) URL")
+    has_link = bool((data.video_url or "").strip()) or data.media_type == "video" or bool(URL_RE.search(f"{data.title} {data.body}"))
+    if has_link and not user.get("verified"):
+        raise HTTPException(403, "Verify your account to post links and videos")
+    if data.media_path:
+        f = await db.files.find_one({"storage_path": data.media_path, "owner_id": user["id"]})
+        if not f:
+            raise HTTPException(400, "Unknown media")
+    doc = {
+        "id": str(uuid.uuid4()), "author_id": user["id"], "category": data.category, "title": data.title.strip(),
+        "body": data.body.strip(), "game": data.game.strip(), "media_path": data.media_path,
+        "media_type": data.media_type, "video_url": (data.video_url or "").strip() or None,
+        "lfg": ({**data.lfg.model_dump(), "joined": [user["id"]]} if data.category == "lfg" and data.lfg else None),
+        "likes": [], "comment_count": 0, "created_at": now_iso(),
+        "help_type": (data.help_type or "stuck") if data.category == "help" else None, "solved": False,
+    }
+    if data.category == "lfg" and not doc["lfg"]:
+        doc["lfg"] = {**LfgIn().model_dump(), "joined": [user["id"]]}
+    await db.posts.insert_one(doc)
+    return (await serialize_posts([doc], user["id"]))[0]
+
+
+@api.get("/posts/{post_id}")
+async def get_post(post_id: str, user=Depends(optional_user)):
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not d:
+        raise HTTPException(404, "Post not found")
+    return (await serialize_posts([d], user["id"]))[0]
+
+
+@api.delete("/posts/{post_id}")
+async def delete_post(post_id: str, user=Depends(current_user)):
+    d = await db.posts.find_one({"id": post_id})
+    if not d:
+        raise HTTPException(404, "Post not found")
+    if d["author_id"] != user["id"] and user.get("role") != "admin":
+        raise HTTPException(403, "Not your post")
+    await db.posts.delete_one({"id": post_id})
+    await db.comments.delete_many({"post_id": post_id})
+    await db.notifications.delete_many({"post_id": post_id})
+    await db.messages.delete_many({"post_id": post_id})
+    return {"ok": True}
+
+
+@api.post("/posts/{post_id}/like")
+async def toggle_like(post_id: str, user=Depends(current_user)):
+    d = await db.posts.find_one({"id": post_id}, {"likes": 1, "author_id": 1, "title": 1, "body": 1})
+    if not d:
+        raise HTTPException(404, "Post not found")
+    liked = user["id"] in d.get("likes", [])
+    await db.posts.update_one({"id": post_id}, {"$pull" if liked else "$addToSet": {"likes": user["id"]}})
+    if not liked:
+        await notify(d["author_id"], user["id"], "like", post_id)
+    d = await db.posts.find_one({"id": post_id}, {"likes": 1})
+    return {"liked": not liked, "like_count": len(d.get("likes", []))}
+
+
+@api.post("/posts/{post_id}/join")
+async def toggle_join(post_id: str, user=Depends(current_user)):
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not d or not d.get("lfg"):
+        raise HTTPException(404, "Squad not found")
+    if d["author_id"] == user["id"]:
+        raise HTTPException(400, "You're the squad leader")
+    joined = d["lfg"].get("joined", [])
+    if user["id"] in joined:
+        await db.posts.update_one({"id": post_id}, {"$pull": {"lfg.joined": user["id"]}})
+    else:
+        res = await db.posts.update_one(
+            {"id": post_id, "$expr": {"$lt": [{"$size": "$lfg.joined"}, "$lfg.slots"]}},
+            {"$addToSet": {"lfg.joined": user["id"]}},
+        )
+        if res.matched_count == 0:
+            raise HTTPException(400, "Squad is full")
+        await notify(d["author_id"], user["id"], "join", post_id)
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    return (await serialize_posts([d], user["id"]))[0]
+
+
+@api.post("/posts/{post_id}/solve")
+async def toggle_solved(post_id: str, user=Depends(current_user)):
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not d or d.get("category") != "help":
+        raise HTTPException(404, "Help post not found")
+    if d["author_id"] != user["id"]:
+        raise HTTPException(403, "Only the author can mark this solved")
+    await db.posts.update_one({"id": post_id}, {"$set": {"solved": not d.get("solved", False)}})
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    return (await serialize_posts([d], user["id"]))[0]
+
+
+# ---------------- Squad chat ----------------
+async def squad_for_member(post_id: str, user_id: str) -> dict:
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not d or not d.get("lfg"):
+        raise HTTPException(404, "Squad not found")
+    if user_id not in d["lfg"].get("joined", []):
+        raise HTTPException(403, "Join the squad to see its chat")
+    return d
+
+
+@api.get("/squads/mine")
+async def my_squads(user=Depends(current_user)):
+    docs = await db.posts.find({"category": "lfg", "lfg.joined": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(50).to_list(50)
+    out = await serialize_posts(docs, user["id"])
+    for p in out:
+        last = await db.messages.find({"post_id": p["id"]}, {"_id": 0}).sort("created_at", -1).limit(1).to_list(1)
+        p["last_message"] = last[0] if last else None
+    out.sort(key=lambda p: (p["last_message"] or {}).get("created_at", p["created_at"]), reverse=True)
+    return out
+
+
+@api.get("/squads/{post_id}/messages")
+async def list_messages(post_id: str, after: Optional[str] = None, user=Depends(current_user)):
+    d = await squad_for_member(post_id, user["id"])
+    q: dict = {"post_id": post_id}
+    if after:
+        q["created_at"] = {"$gt": after}
+    docs = await db.messages.find(q, {"_id": 0}).sort("created_at", 1).limit(300).to_list(300)
+    member_ids = d["lfg"].get("joined", [])
+    members = [author_card(m) async for m in db.users.find({"id": {"$in": member_ids}}, CARD_FIELDS)]
+    by_id = {m["id"]: m for m in members}
+    for m in docs:
+        m["author"] = by_id.get(m["author_id"]) or {"id": m["author_id"], "username": "former member", "avatar_color": AVATAR_COLORS[0]}
+    return {"messages": docs, "members": members, "leader_id": d["author_id"], "title": d.get("title") or d.get("game"),
+            "logo_path": d.get("squad_logo_path")}
+
+
+@api.put("/squads/{post_id}/logo")
+async def set_squad_logo(post_id: str, data: LogoIn, user=Depends(current_user)):
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0, "author_id": 1, "lfg": 1})
+    if not d or not d.get("lfg"):
+        raise HTTPException(404, "Squad not found")
+    if d["author_id"] != user["id"]:
+        raise HTTPException(403, "Only the squad leader can change the logo")
+    path = data.path.strip() or None
+    if path:
+        await require_own_image(path, user["id"])
+    await db.posts.update_one({"id": post_id}, {"$set": {"squad_logo_path": path}})
+    return {"logo_path": path}
+
+
+@api.post("/squads/{post_id}/messages")
+async def send_message(post_id: str, data: MessageIn, user=Depends(current_user)):
+    d = await squad_for_member(post_id, user["id"])
+    m = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
+    await db.messages.insert_one(m)
+    m.pop("_id", None)
+    for member in d["lfg"].get("joined", []):
+        await notify(member, user["id"], "message", post_id, m["body"])
+    return {**m, "author": author_card(user)}
+
+
+@api.get("/posts/{post_id}/comments")
+async def list_comments(post_id: str, user=Depends(optional_user)):
+    q: dict = {"post_id": post_id}
+    if user.get("blocked"):
+        q["author_id"] = {"$nin": user["blocked"]}
+    docs = await db.comments.find(q, {"_id": 0}).sort("created_at", 1).limit(200).to_list(200)
+    ids = list({c["author_id"] for c in docs})
+    authors = {a["id"]: a async for a in db.users.find({"id": {"$in": ids}}, CARD_FIELDS)}
+    return [{**c, "author": author_card(authors.get(c["author_id"]), c["author_id"])} for c in docs]
+
+
+@api.post("/posts/{post_id}/comments")
+async def add_comment(post_id: str, data: CommentIn, user=Depends(current_user)):
+    if not (p := await db.posts.find_one({"id": post_id}, {"author_id": 1})):
+        raise HTTPException(404, "Post not found")
+    c = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
+    await db.comments.insert_one(c)
+    await notify(p["author_id"], user["id"], "comment", post_id, c["body"])
+    c.pop("_id", None)
+    await db.posts.update_one({"id": post_id}, {"$inc": {"comment_count": 1}})
+    return {**c, "author": author_card(user)}
+
+
+# ---------------- Account security: email codes, reset, verification ----------------
+URL_RE = re.compile(r"https?://\S+|www\.\S+\.\S+", re.I)
+CODE_TTL_MIN = 15
+MAX_CODE_ATTEMPTS = 5
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8)
+
+
+class CodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=6)
+
+
+class DeleteAccountIn(BaseModel):
+    password: str  # Google-only accounts (no password) confirm by sending "DELETE"
+
+
+class ReportIn(BaseModel):
+    target_type: Literal["post", "user", "comment"]
+    target_id: str
+    reason: Literal["spam", "harassment", "inappropriate", "cheating", "other"]
+    details: str = Field(default="", max_length=500)
+
+
+async def issue_code(user: dict, purpose: str) -> None:
+    recent = await db.email_codes.find_one({"user_id": user["id"], "purpose": purpose}, sort=[("created_at", -1)])
+    if recent and datetime.fromisoformat(recent["created_at"]) > datetime.now(timezone.utc) - timedelta(seconds=60):
+        raise HTTPException(429, "Please wait a minute before requesting another code")
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    await db.email_codes.delete_many({"user_id": user["id"], "purpose": purpose})
+    await db.email_codes.insert_one({
+        "id": str(uuid.uuid4()), "user_id": user["id"], "purpose": purpose, "code_hash": hash_pw(code), "attempts": 0,
+        "created_at": now_iso(), "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=CODE_TTL_MIN)).isoformat(),
+    })
+    subject, html = code_email_html(user["username"], code, purpose)
+    await send_email(to=user["email"], subject=subject, html=html)
+
+
+async def check_code(user_id: str, purpose: str, code: str) -> None:
+    rec = await db.email_codes.find_one({"user_id": user_id, "purpose": purpose}, sort=[("created_at", -1)])
+    if not rec or datetime.fromisoformat(rec["expires_at"]) < datetime.now(timezone.utc):
+        raise HTTPException(400, "Code expired. Request a new one")
+    if rec["attempts"] >= MAX_CODE_ATTEMPTS:
+        raise HTTPException(429, "Too many attempts. Request a new code")
+    if not verify_pw(code, rec["code_hash"]):
+        await db.email_codes.update_one({"id": rec["id"]}, {"$inc": {"attempts": 1}})
+        raise HTTPException(400, "That code isn't right")
+    await db.email_codes.delete_many({"user_id": user_id, "purpose": purpose})
+
+
+@api.post("/auth/forgot")
+async def forgot_password(data: ForgotIn):
+    u = await db.users.find_one({"email": data.email.lower()}, {"_id": 0})
+    if u:
+        try:
+            await issue_code(u, "reset")
+        except HTTPException as e:
+            if e.status_code == 429:
+                raise
+            logger.error("reset email failed: %s", e.detail)
+            raise HTTPException(503, "Couldn't send the email right now, try again shortly")
+    return {"ok": True, "message": "If that email has an account, a 6-digit code is on its way"}
+
+
+@api.post("/auth/reset")
+async def reset_password(data: ResetIn):
+    u = await db.users.find_one({"email": data.email.lower()}, {"_id": 0})
+    if not u:
+        raise HTTPException(400, "That code isn't right")
+    await check_code(u["id"], "reset", data.code)
+    await db.users.update_one({"id": u["id"]}, {"$set": {"password_hash": hash_pw(data.new_password), "verified": True}})
+    u = await db.users.find_one({"id": u["id"]}, {"_id": 0})
+    return {"token": make_token(u["id"]), "user": await user_public(u)}
+
+
+@api.post("/auth/verify/send")
+async def send_verify(user=Depends(current_user)):
+    if user.get("verified"):
+        return {"ok": True, "already_verified": True}
+    await issue_code(user, "verify")
+    return {"ok": True}
+
+
+@api.post("/auth/verify/confirm")
+async def confirm_verify(data: CodeIn, user=Depends(current_user)):
+    await check_code(user["id"], "verify", data.code)
+    await db.users.update_one({"id": user["id"]}, {"$set": {"verified": True, "verified_at": now_iso()}})
+    return await user_public(await db.users.find_one({"id": user["id"]}, {"_id": 0}))
+
+
+@api.delete("/users/me")
+async def delete_account(data: DeleteAccountIn, user=Depends(current_user)):
+    if user.get("password_hash"):
+        if not verify_pw(data.password, user["password_hash"]):
+            raise HTTPException(401, "Incorrect password")
+    elif data.password != "DELETE":
+        raise HTTPException(401, "Type DELETE to confirm")
+    if user.get("role") == "admin":
+        raise HTTPException(400, "The admin account can't be deleted from the app")
+    uid = user["id"]
+    post_ids = [p["id"] async for p in db.posts.find({"author_id": uid}, {"id": 1})]
+    await db.comments.delete_many({"$or": [{"author_id": uid}, {"post_id": {"$in": post_ids}}]})
+    await db.messages.delete_many({"$or": [{"author_id": uid}, {"post_id": {"$in": post_ids}}]})
+    await db.notifications.delete_many({"$or": [{"user_id": uid}, {"actor_id": uid}, {"post_id": {"$in": post_ids}}]})
+    await db.follows.delete_many({"$or": [{"follower_id": uid}, {"following_id": uid}]})
+    await db.posts.delete_many({"author_id": uid})
+    await db.posts.update_many({"likes": uid}, {"$pull": {"likes": uid}})
+    await db.posts.update_many({"lfg.joined": uid}, {"$pull": {"lfg.joined": uid}})
+    await db.users.update_many({"blocked": uid}, {"$pull": {"blocked": uid}})
+    await db.email_codes.delete_many({"user_id": uid})
+    await db.users.delete_one({"id": uid})
+    return {"ok": True}
+
+
+@api.post("/users/{user_id}/block")
+async def toggle_block(user_id: str, user=Depends(current_user)):
+    if user_id == user["id"]:
+        raise HTTPException(400, "You can't block yourself")
+    if not await db.users.find_one({"id": user_id}):
+        raise HTTPException(404, "User not found")
+    blocked = user_id in user.get("blocked", [])
+    if blocked:
+        await db.users.update_one({"id": user["id"]}, {"$pull": {"blocked": user_id}})
+    else:
+        await db.users.update_one({"id": user["id"]}, {"$addToSet": {"blocked": user_id}})
+        await db.follows.delete_many({"$or": [{"follower_id": user["id"], "following_id": user_id}, {"follower_id": user_id, "following_id": user["id"]}]})
+    return {"blocked": not blocked}
+
+
+@api.get("/users/me/blocked")
+async def list_blocked(user=Depends(current_user)):
+    ids = user.get("blocked", [])
+    return [u async for u in db.users.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "username": 1, "avatar_color": 1})]
+
+
+@api.post("/reports")
+async def create_report(data: ReportIn, user=Depends(current_user)):
+    coll = {"post": db.posts, "user": db.users, "comment": db.comments}[data.target_type]
+    if not await coll.find_one({"id": data.target_id}):
+        raise HTTPException(404, "Content not found")
+    await db.reports.insert_one({
+        "id": str(uuid.uuid4()), "reporter_id": user["id"], "target_type": data.target_type, "target_id": data.target_id,
+        "reason": data.reason, "details": data.details.strip(), "status": "open", "created_at": now_iso(),
+    })
+    return {"ok": True}
+
+
+def require_admin(user: dict):
+    if user.get("role") != "admin":
+        raise HTTPException(403, "Admins only")
+
+
+@api.post("/admin/users/{user_id}/badges")
+async def award_badge(user_id: str, data: BadgeAwardIn, user=Depends(current_user)):
+    require_admin(user)
+    if data.badge not in BADGE_IDS:
+        raise HTTPException(400, "Unknown badge")
+    target = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not target:
+        raise HTTPException(404, "User not found")
+    if data.award:
+        if data.badge not in target.get("badges", []):
+            await db.users.update_one({"id": user_id}, {"$addToSet": {"badges": data.badge}})
+            # first badge is shown automatically; users can change it in Edit profile
+            if not target.get("featured_badge"):
+                await db.users.update_one({"id": user_id}, {"$set": {"featured_badge": data.badge}})
+            await notify(user_id, user["id"], "badge", None, BADGE_LABEL[data.badge])
+    else:
+        await db.users.update_one({"id": user_id}, {"$pull": {"badges": data.badge}})
+        if target.get("featured_badge") == data.badge:
+            await db.users.update_one({"id": user_id}, {"$set": {"featured_badge": None}})
+    u = await db.users.find_one({"id": user_id}, {"_id": 0})
+    return await user_public(u, user["id"], user.get("blocked", []))
+
+
+@api.get("/admin/reports")
+async def admin_reports(user=Depends(current_user)):
+    require_admin(user)
+    docs = await db.reports.find({"status": "open"}, {"_id": 0}).sort("created_at", -1).limit(100).to_list(100)
+    for r in docs:
+        if r["target_type"] == "post":
+            p = await db.posts.find_one({"id": r["target_id"]}, {"_id": 0, "title": 1, "body": 1})
+            r["preview"] = (p.get("title") or p.get("body", ""))[:120] if p else "(deleted)"
+        elif r["target_type"] == "comment":
+            c = await db.comments.find_one({"id": r["target_id"]}, {"_id": 0, "body": 1, "post_id": 1})
+            r["preview"] = c["body"][:120] if c else "(deleted)"
+        else:
+            u = await db.users.find_one({"id": r["target_id"]}, {"_id": 0, "username": 1})
+            r["preview"] = f"@{u['username']}" if u else "(deleted)"
+    return docs
+
+
+@api.post("/admin/reports/{report_id}/resolve")
+async def resolve_report(report_id: str, action: Literal["dismiss", "remove"] = "dismiss", user=Depends(current_user)):
+    require_admin(user)
+    r = await db.reports.find_one({"id": report_id}, {"_id": 0})
+    if not r:
+        raise HTTPException(404, "Report not found")
+    if action == "remove":
+        if r["target_type"] == "post":
+            await db.posts.delete_one({"id": r["target_id"]})
+            await db.comments.delete_many({"post_id": r["target_id"]})
+            await db.notifications.delete_many({"post_id": r["target_id"]})
+        elif r["target_type"] == "comment":
+            c = await db.comments.find_one({"id": r["target_id"]})
+            if c:
+                await db.comments.delete_one({"id": r["target_id"]})
+                await db.posts.update_one({"id": c["post_id"]}, {"$inc": {"comment_count": -1}})
+    await db.reports.update_many({"target_id": r["target_id"], "status": "open"}, {"$set": {"status": "removed" if action == "remove" else "dismissed", "resolved_by": user["id"]}})
+    return {"ok": True}
+
+
+# ---------------- Squad invites ----------------
+@api.post("/squads/{post_id}/invite")
+async def create_invite(post_id: str, user=Depends(current_user)):
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not d or not d.get("lfg"):
+        raise HTTPException(404, "Squad not found")
+    if d["author_id"] != user["id"]:
+        raise HTTPException(403, "Only the squad leader can invite")
+    code = d["lfg"].get("invite_code")
+    if not code:
+        code = secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")
+        await db.posts.update_one({"id": post_id}, {"$set": {"lfg.invite_code": code}})
+    return {"code": code}
+
+
+@api.get("/invites/{code}")
+async def get_invite(code: str, user=Depends(current_user)):
+    d = await db.posts.find_one({"lfg.invite_code": code}, {"_id": 0})
+    if not d:
+        raise HTTPException(404, "This invite link is invalid or expired")
+    return (await serialize_posts([d], user["id"]))[0]
+
+
+@api.post("/invites/{code}/join")
+async def join_invite(code: str, user=Depends(current_user)):
+    d = await db.posts.find_one({"lfg.invite_code": code}, {"_id": 0})
+    if not d:
+        raise HTTPException(404, "This invite link is invalid or expired")
+    if user["id"] not in d["lfg"].get("joined", []):
+        res = await db.posts.update_one(
+            {"id": d["id"], "$expr": {"$lt": [{"$size": "$lfg.joined"}, "$lfg.slots"]}},
+            {"$addToSet": {"lfg.joined": user["id"]}},
+        )
+        if res.matched_count == 0:
+            raise HTTPException(400, "Squad is full")
+        await notify(d["author_id"], user["id"], "join", d["id"])
+    d = await db.posts.find_one({"id": d["id"]}, {"_id": 0})
+    return (await serialize_posts([d], user["id"]))[0]
+
+
+# ---------------- Storage ----------------
+storage_key: Optional[str] = None
+
+
+def init_storage() -> str:
+    global storage_key
+    if storage_key:
+        return storage_key
+    resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30)
+    resp.raise_for_status()
+    storage_key = resp.json()["storage_key"]
+    return storage_key
+
+
+def put_object(path: str, data: bytes, content_type: str) -> dict:
+    global storage_key
+    key = init_storage()
+    resp = requests.put(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key, "Content-Type": content_type}, data=data, timeout=180)
+    if resp.status_code == 503:
+        storage_key = None
+        key = init_storage()
+        resp = requests.put(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key, "Content-Type": content_type}, data=data, timeout=180)
+    if resp.status_code == 402:
+        raise HTTPException(402, "Storage is out of credits, try again later")
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_object(path: str) -> tuple[bytes, str]:
+    key = init_storage()
+    resp = requests.get(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key}, timeout=120)
+    resp.raise_for_status()
+    return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+
+
+MAX_UPLOAD = 60 * 1024 * 1024
+
+
+@api.post("/upload")
+async def upload(file: UploadFile = File(...), user=Depends(current_user)):
+    ctype = file.content_type or "application/octet-stream"
+    if not (ctype.startswith("image/") or ctype.startswith("video/")):
+        raise HTTPException(400, "Only images and videos are allowed")
+    if ctype.startswith("video/") and not user.get("verified"):
+        raise HTTPException(403, "Verify your account to post links and videos")
+    data = await file.read()
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "File too large (max 60MB)")
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ("mp4" if ctype.startswith("video/") else "jpg")
+    path = f"{APP_NAME}/uploads/{user['id']}/{uuid.uuid4()}.{ext}"
+    result = await run_in_threadpool(put_object, path, data, ctype)
+    await db.files.insert_one({
+        "id": str(uuid.uuid4()), "storage_path": result["path"], "owner_id": user["id"], "original_filename": file.filename,
+        "content_type": ctype, "size": len(data), "created_at": now_iso(),
+    })
+    return {"path": result["path"], "media_type": "video" if ctype.startswith("video/") else "image"}
+
+
+_file_cache: dict[str, tuple[bytes, str]] = {}
+MAX_CACHE_BYTES = 300 * 1024 * 1024
+
+
+def _cache_put(path: str, data: bytes, ctype: str) -> None:
+    while _file_cache and sum(len(v[0]) for v in _file_cache.values()) + len(data) > MAX_CACHE_BYTES:
+        _file_cache.pop(next(iter(_file_cache)))
+    _file_cache[path] = (data, ctype)
+
+
+@api.get("/files/{path:path}")
+async def download(path: str, token: Optional[str] = None, authorization: Optional[str] = Header(default=None), range_header: Optional[str] = Header(default=None, alias="Range")):
+    raw = token or (authorization.split(" ", 1)[1] if authorization and " " in authorization else None)
+    rec = await db.files.find_one({"storage_path": path})
+    if not rec:
+        raise HTTPException(404, "File not found")
+    if raw:
+        decode_token(raw)  # any signed-in user can view shared post media
+    elif not (
+        await db.posts.find_one({"$or": [{"media_path": path}, {"squad_logo_path": path}]}, {"_id": 1})
+        or await db.users.find_one({"avatar_path": path}, {"_id": 1})
+    ):
+        # guests (website visitors) may only see public media: post media, squad logos and profile photos
+        raise HTTPException(401, "Not authenticated")
+    if path in _file_cache:
+        data, ctype = _file_cache[path]
+    else:
+        data, ctype = await run_in_threadpool(get_object, path)
+        if len(data) <= MAX_UPLOAD:
+            _cache_put(path, data, ctype)
+    media_type = rec.get("content_type", ctype)
+    size = len(data)
+    base_headers = {"Cache-Control": "private, max-age=86400", "Accept-Ranges": "bytes"}
+    m = re.match(r"bytes=(\d*)-(\d*)", range_header or "")
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1):
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else size - 1
+        else:
+            start, end = max(0, size - int(m.group(2))), size - 1
+        end = min(end, size - 1)
+        if start > end or start >= size:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        return Response(content=data[start:end + 1], status_code=206, media_type=media_type,
+                        headers={**base_headers, "Content-Range": f"bytes {start}-{end}/{size}"})
+    return Response(content=data, media_type=media_type, headers=base_headers)
+
+
+# ---------------- External news (RSS) ----------------
+FEEDS = {
+    "news": ["https://www.gamespot.com/feeds/mashup/", "https://feeds.feedburner.com/ign/games-all"],
+    "esports": ["https://www.dexerto.com/feed/category/esports/", "https://esportsinsider.com/feed"],
+}
+_news_cache: dict[str, tuple[float, list]] = {}
+MEDIA_NS = "{http://search.yahoo.com/mrss/}"
+
+
+def _strip_html(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s or "")).strip()
+
+
+def parse_feed(xml: bytes, source: str) -> list:
+    items = []
+    root = ET.fromstring(xml)
+    for it in root.iter("item"):
+        title = (it.findtext("title") or "").strip()
+        link = (it.findtext("link") or "").strip()
+        if not title or not link:
+            continue
+        image = None
+        for tag in (f"{MEDIA_NS}content", f"{MEDIA_NS}thumbnail", "enclosure"):
+            el = it.find(tag)
+            if el is not None and el.get("url"):
+                image = el.get("url")
+                break
+        desc = _strip_html(it.findtext("description") or "")
+        pub = it.findtext("pubDate") or ""
+        try:
+            from email.utils import parsedate_to_datetime
+            pub_iso = parsedate_to_datetime(pub).astimezone(timezone.utc).isoformat()
+        except Exception:
+            pub_iso = now_iso()
+        items.append({"id": str(uuid.uuid5(uuid.NAMESPACE_URL, link)), "title": _strip_html(title), "summary": desc[:280],
+                      "link": link, "image": image, "source": source, "published_at": pub_iso})
+    return items
+
+
+@api.get("/external-news")
+async def external_news(topic: Literal["news", "esports"] = "news", user=Depends(optional_user)):
+    cached = _news_cache.get(topic)
+    if cached and time.time() - cached[0] < (900 if cached[1] else 120):
+        return cached[1]
+    items: list = []
+    async with httpx.AsyncClient(timeout=12, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 Randevu"}) as c:
+        results = await asyncio.gather(*[c.get(u) for u in FEEDS[topic]], return_exceptions=True)
+    for url, r in zip(FEEDS[topic], results):
+        if isinstance(r, Exception) or r.status_code != 200:
+            logger.warning("feed failed %s", url)
+            continue
+        try:
+            src = re.sub(r"^www\.|^feeds\.", "", httpx.URL(url).host).split(".")[0].upper()
+            if "feedburner" in url:
+                src = "IGN"
+            items.extend(parse_feed(r.content, src))
+        except Exception as e:
+            logger.warning("feed parse failed %s: %s", url, e)
+    items.sort(key=lambda x: x["published_at"], reverse=True)
+    items = items[:40]
+    _news_cache[topic] = (time.time(), items)
+    return items
+
+
+# ---------------- Seed ----------------
+async def seed():
+    admin_email = os.environ["ADMIN_EMAIL"].lower()
+    admin = await db.users.find_one({"email": admin_email})
+    if not admin:
+        # Created once only; never overwritten, so a password changed on the live app sticks.
+        # If ADMIN_PASSWORD is missing, use a random one (reset it via "Forgot password" with ADMIN_EMAIL).
+        admin_pw = os.environ.get("ADMIN_PASSWORD") or secrets.token_urlsafe(24)
+        admin = await create_user("RandevuAdmin", admin_email, admin_pw, ["Valorant", "League of Legends"], role="admin", bio="Keeping the lobby clean.", verified=True)
+    demo = await db.users.find_one({"email": "demo@randevu.gg"})
+    if not demo:
+        demo = await create_user("NeonViper", "demo@randevu.gg", "Demo@12345", ["Valorant", "Apex Legends", "Fortnite"], bio="Duelist main. Clutch or kick.", verified=True)
+    # sample badges (only set once, so later admin changes stick)
+    if "badges" not in admin:
+        await db.users.update_one({"id": admin["id"]}, {"$set": {"badges": ["moderator", "og"], "featured_badge": "moderator"}})
+    if "badges" not in demo:
+        await db.users.update_one({"id": demo["id"]}, {"$set": {"badges": ["pro", "streamer"], "featured_badge": "pro"}})
+    if await db.posts.count_documents({"category": "help"}) == 0:
+        t0 = datetime.now(timezone.utc)
+        helps = [
+            (admin, "guide", "Valorant for total beginners: your first 10 hours", "Start in Unrated, not Ranked. Pick one Controller or Sentinel agent and learn their utility. Crosshair placement beats aim: keep it at head height and pre-aim corners. Buy as a team, save as a team.", "Valorant", 45),
+            (admin, "guide", "Apex Legends starter guide: landing, looting, surviving", "Avoid hot drops for your first matches. Grab armor first, then a close-range and a mid-range gun. Ping everything for your squad and always know where the ring is moving.", "Apex Legends", 90),
+            (demo, "stuck", "Hardstuck Gold in League, what am I missing?", "I main mid, decent mechanics, but I keep losing after laning phase. How do I learn to roam and close out games?", "League of Legends", 25),
+        ]
+        for author, ht, title, body, game, mins in helps:
+            await db.posts.insert_one({
+                "id": str(uuid.uuid4()), "author_id": author["id"], "category": "help", "title": title, "body": body, "game": game,
+                "media_path": None, "media_type": None, "video_url": None, "lfg": None, "help_type": ht, "solved": False,
+                "likes": [], "comment_count": 0, "created_at": (t0 - timedelta(minutes=mins)).isoformat(),
+            })
+    if await db.posts.count_documents({}) > 0:
+        return
+    t = datetime.now(timezone.utc)
+    samples = [
+        (demo, "general", "", "Just hit Immortal after a 14 game win streak. Never doubted it for a second (I doubted it every second).", "Valorant", None, 5),
+        (admin, "forum", "Best sensitivity settings for Apex in 2026?", "I keep over-flicking on long range fights. What DPI and in-game sens are you all running? Drop your setups below.", "Apex Legends", None, 30),
+        (demo, "highlight", "1v4 Ace on Ascent", "Sheriff only. Watch till the end.", "Valorant", "https://www.youtube.com/watch?v=e_E9W2vsRbQ", 60),
+        (admin, "esports", "Grand Finals this weekend", "Two titans meet in the bracket final. Who takes the trophy? Predictions thread is open.", "League of Legends", None, 120),
+        (admin, "news", "Season patch notes dropped", "Big balance changes to duelists and a brand new map rotation. Read the highlights and share your hot takes.", "Valorant", None, 200),
+        (demo, "lfg", "Need 2 for ranked grind", "Chill vibes, comms required. Plat to Diamond.", "Apex Legends", None, 15),
+    ]
+    for author, cat, title, body, game, video, mins in samples:
+        await db.posts.insert_one({
+            "id": str(uuid.uuid4()), "author_id": author["id"], "category": cat, "title": title, "body": body, "game": game,
+            "media_path": None, "media_type": None, "video_url": video,
+            "lfg": {"platform": "PC", "rank": "Plat - Diamond", "slots": 3, "mic": True, "joined": [author["id"]]} if cat == "lfg" else None,
+            "likes": [], "comment_count": 0, "created_at": (t - timedelta(minutes=mins)).isoformat(),
+        })
+
+
+app.include_router(api)
+
+app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
 
 @app.on_event("startup")
-async def start_index_build():
-    app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
+async def startup():
+    app.state.index_task = asyncio.create_task(ensure_indexes())
+    try:
+        await seed()
+    except Exception as e:
+        logger.error("seed failed: %s", e)
+    try:
+        await run_in_threadpool(init_storage)
+    except Exception as e:
+        logger.error("storage init failed: %s", e)
+
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    app.state.index_task.cancel()  # stop a build still running before its client closes
+    app.state.index_task.cancel()
     with suppress(asyncio.CancelledError):
         await app.state.index_task
     client.close()
