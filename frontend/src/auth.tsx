@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { Platform } from "react-native";
 import * as Linking from "expo-linking";
 
-import { api, setApiToken, User } from "@/src/api";
+import { api, getApiToken, setApiToken, User } from "@/src/api";
 import { storage } from "@/src/utils/storage";
 import { queryClient } from "@/src/query-client";
 import { cleanWebSessionId, extractSessionId, readWebSessionId, startGoogleSignIn } from "@/src/googleAuth";
@@ -57,21 +57,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const t = await storage.secureGet(TOKEN_KEY, null as string | null);
         if (t) {
           setApiToken(t);
-          try {
-            // A slow server must not hold the app on the spinner: give up after 8s and keep the saved login.
-            const me = await Promise.race([
-              api<User>("/auth/me"),
-              new Promise<never>((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { timeout: true })), 8000)),
-            ]);
-            setUser(me);
-          } catch (e: any) {
-            if (!e?.timeout && (e?.status === 401 || e?.status === 404)) {
-              setApiToken(null);
-              await storage.secureRemove(TOKEN_KEY);
-            } else {
-              api<User>("/auth/me").then(setUser).catch(() => {});
-            }
-          }
+          // Applies the result only if this is still the active login (user may have signed in/out meanwhile).
+          const restore = api<User>("/auth/me")
+            .then((me) => {
+              if (getApiToken() === t) setUser(me);
+            })
+            .catch(async (e: any) => {
+              if (getApiToken() === t && (e?.status === 401 || e?.status === 404)) {
+                setApiToken(null);
+                await storage.secureRemove(TOKEN_KEY);
+              }
+            });
+          // A slow server must not hold the app on the spinner: stop waiting after 8s, the restore still finishes.
+          await Promise.race([restore, new Promise((r) => setTimeout(r, 8000))]);
         }
       } catch {
         // never leave the app stuck on the loading screen

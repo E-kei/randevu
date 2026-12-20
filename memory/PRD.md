@@ -15,7 +15,8 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
-## Dec 2026 — iteration 2
+## Dec 2026 — iteration 3
+- Fixed first-visit stuck loading screen: font gate continues on font error or after 3s; startup login restore has try/finally + 8s cap and only applies to the still-active login
 - Upload safety: real file-type sniffing (SVG/HTML rejected), served with nosniff/CSP; AI nudity check (Gemini) on images and 6 video frames (imageio-ffmpeg); blocked -> user in-app alert, admin in-app + email (moderation.py)
 - Hate-word filter on posts (create/edit), comments, squad chat, bio, usernames; admin alert
 - Edit own posts (PUT /api/posts/{id}); delete comments (author, post owner, admin); report comments
