@@ -15,6 +15,13 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 5
+- Welcome "Rookie" badge auto-granted + featured for new sign-ups (email + Google)
+- Login attempt limits: 5 failures/email, 20/IP per 15 min -> 429 (collection login_attempts, TTL index)
+- Return after login: /login?next=… (GuestGate, sign-in toast, Google via sessionStorage)
+- Avatar color picker on sign-up and Edit profile
+- Shareable posts: /api/p/{id} permalink with Open Graph/Twitter tags -> redirects to /post/{id}; share + copy-link buttons share the URL only; /post/{id} viewable signed-out (read-only), post media/avatars public
+
 ## Dec 2026 — iteration 4
 - Sign-in required for everything (web + API): optional_user now requires auth, /api/files requires a token, GuestGate redirects all non-public paths (/login, /forgot-password public) to /login, "browse without an account" removed; screens mount only after saved login is restored (AuthReady)
 

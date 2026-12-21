@@ -356,19 +356,22 @@ def client_ip(request: Request) -> str:
 async def login(data: LoginIn, request: Request):
     email, ip = data.email.lower(), client_ip(request)
     since = datetime.now(timezone.utc) - LOGIN_WINDOW
+    # Record the attempt first so simultaneous guesses all count against the limit.
+    attempt = await db.login_attempts.insert_one({"email": email, "ip": ip, "at": datetime.now(timezone.utc)})
     by_email = await db.login_attempts.find({"email": email, "at": {"$gt": since}}, {"_id": 0, "at": 1}).sort("at", 1).to_list(100)
     by_ip = await db.login_attempts.count_documents({"ip": ip, "at": {"$gt": since}})
-    if len(by_email) >= LOGIN_MAX_PER_EMAIL or by_ip >= LOGIN_MAX_PER_IP:
-        oldest = by_email[0]["at"] if len(by_email) >= LOGIN_MAX_PER_EMAIL else since + timedelta(minutes=1)
+    if len(by_email) > LOGIN_MAX_PER_EMAIL or by_ip > LOGIN_MAX_PER_IP:
+        oldest = by_email[0]["at"] if len(by_email) > LOGIN_MAX_PER_EMAIL else since + timedelta(minutes=1)
         if oldest.tzinfo is None:
             oldest = oldest.replace(tzinfo=timezone.utc)
         mins = max(1, int(((oldest + LOGIN_WINDOW) - datetime.now(timezone.utc)).total_seconds() // 60) + 1)
         raise HTTPException(429, f"Too many sign-in attempts. Try again in {mins} minute{'s' if mins != 1 else ''}, or reset your password")
     u = await db.users.find_one({"email": email}, {"_id": 0})
     if not u or not verify_pw(data.password, u.get("password_hash")):
-        await db.login_attempts.insert_one({"email": email, "ip": ip, "at": datetime.now(timezone.utc)})
         raise HTTPException(401, "Incorrect email or password")
-    await db.login_attempts.delete_many({"email": email})
+    # Success: this attempt doesn't count, and the account's counter resets; the network's failed tries still count.
+    await db.login_attempts.delete_one({"_id": attempt.inserted_id})
+    await db.login_attempts.update_many({"email": email}, {"$unset": {"email": ""}})
     return {"token": make_token(u["id"]), "user": await user_public(u)}
 
 

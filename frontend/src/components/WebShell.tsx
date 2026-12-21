@@ -11,6 +11,7 @@ import { BARE_PATHS, useLayout } from "@/src/responsive";
 import { useScale } from "@/src/scale";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { Avatar, Button } from "@/src/components/ui";
+import { BadgeIcon } from "@/src/components/Badge";
 
 export function Logo({ size: base = 28 }: { size?: number }) {
   const { colors } = useTheme();
@@ -83,7 +84,10 @@ function Sidebar() {
           <Pressable style={styles.meRow} onPress={() => router.push(`/user/${user.id}`)} testID="sidebar-me">
             <Avatar name={user.username} color={user.avatar_color} photo={user.avatar_path} size={40} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.meName} numberOfLines={1}>{user.username}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={[styles.meName, { flexShrink: 1 }]} numberOfLines={1}>{user.username}</Text>
+                <BadgeIcon id={user.featured_badge} size={16} testID="sidebar-me-badge" />
+              </View>
               <Text style={styles.meSub} numberOfLines={1}>{user.games.slice(0, 2).join(" · ") || "Gamer"}</Text>
             </View>
           </Pressable>
