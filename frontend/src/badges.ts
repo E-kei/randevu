@@ -15,5 +15,7 @@ export const BADGES: BadgeDef[] = [
   { id: "neon_crown", label: "Neon Crown", icon: "star", color: "#FF4081" },
   { id: "rookie", label: "Rookie", icon: "rocket", color: "#69F0AE" },
 ];
+// Bought in the Pro Badge Store; owners browse ad-free.
+export const STORE_BADGE_IDS = ["legend", "clutch_king", "neon_crown"];
 
 export const getBadge = (id?: string | null) => (id ? BADGES.find((b) => b.id === id) : undefined);

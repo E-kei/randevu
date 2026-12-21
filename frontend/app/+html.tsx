@@ -23,6 +23,7 @@ export default function Root({ children }: PropsWithChildren) {
         <meta property="og:title" content="Randevu" />
         <meta property="og:description" content="Find your squad. Share your plays. The gaming community for clips, forums, esports and LFG." />
         <meta property="og:type" content="website" />
+        {process.env.EXPO_PUBLIC_ADSENSE_CLIENT ? <meta name="google-adsense-account" content={process.env.EXPO_PUBLIC_ADSENSE_CLIENT} /> : null}
         <ScrollViewStyleReset />
         <style
           dangerouslySetInnerHTML={{

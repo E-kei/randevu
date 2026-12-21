@@ -12,6 +12,7 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
 import { Avatar, Button, Chip, StackHeader } from "@/src/components/ui";
 import { ColorPicker } from "@/src/components/ColorPicker";
+import { UsernameEditor } from "@/src/components/UsernameEditor";
 import { BadgePill } from "@/src/components/Badge";
 import { pickAndUploadSquareImage } from "@/src/pickImage";
 
@@ -77,6 +78,8 @@ export default function EditProfile() {
     <View style={styles.root}>
       <StackHeader title="Edit profile" />
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xl, gap: spacing.sm }}>
+        <Text style={styles.label}>GAMERTAG</Text>
+        <UsernameEditor />
         <Text style={styles.label}>PROFILE PICTURE</Text>
         <View style={styles.photoRow}>
           {user ? <Avatar testID="edit-avatar-preview" name={user.username} color={color ?? user.avatar_color} photo={photo} size={72} /> : null}

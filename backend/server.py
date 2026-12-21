@@ -19,6 +19,7 @@ import requests
 from dotenv import load_dotenv
 from fastapi import FastAPI, APIRouter, Query, HTTPException, Depends, UploadFile, File, Header, Response
 from fastapi.concurrency import run_in_threadpool
+from pymongo.errors import DuplicateKeyError
 from fastapi import Request
 from fastapi.responses import HTMLResponse
 from html import escape as html_escape
@@ -188,6 +189,7 @@ class UserPublic(BaseModel):
     badges: List[str] = []
     featured_badge: Optional[str] = None
     has_password: bool = True
+    next_username_change_at: Optional[str] = None
 
 class UserUpdate(BaseModel):
     bio: Optional[str] = Field(default=None, max_length=200)
@@ -310,7 +312,23 @@ async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: 
         verified=u.get("verified", False), is_blocked=bool(viewer_blocked and u["id"] in viewer_blocked),
         avatar_path=u.get("avatar_path"), badges=[b for b in u.get("badges", []) if b in BADGE_IDS],
         featured_badge=u.get("featured_badge"), has_password=bool(u.get("password_hash")),
+        next_username_change_at=next_username_change(u),
     ).model_dump()
+
+
+USERNAME_COOLDOWN = timedelta(days=14)
+
+
+def next_username_change(u: dict) -> Optional[str]:
+    last = u.get("username_changed_at")
+    if not last:
+        return None
+    nxt = datetime.fromisoformat(last) + USERNAME_COOLDOWN
+    return nxt.isoformat() if nxt > datetime.now(timezone.utc) else None
+
+
+class UsernameIn(BaseModel):
+    username: str = Field(min_length=3, max_length=20)
 
 
 async def create_user(username: str, email: str, password: str, games: List[str], role: str = "user", bio: str = "", verified: bool = False,
@@ -428,6 +446,33 @@ async def me(user=Depends(current_user)):
 
 
 # ---------------- Users ----------------
+@api.put("/users/me/username")
+async def change_username(data: UsernameIn, user=Depends(current_user)):
+    new = data.username.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]{3,20}", new):
+        raise HTTPException(400, "Gamertag must be 3-20 letters, numbers or _")
+    if new == user["username"]:
+        return await user_public(user)
+    nxt = next_username_change(user)
+    if nxt:
+        when = datetime.fromisoformat(nxt).strftime("%b %d, %Y")
+        raise HTTPException(429, f"You can change your gamertag once every 2 weeks. Next change: {when}")
+    if moderation.find_hate(new.replace("_", " ")) or moderation.find_hate(new):
+        raise HTTPException(400, "Please pick a different gamertag")
+    if await db.users.find_one({"username_lower": new.lower(), "id": {"$ne": user["id"]}}, {"_id": 1}):
+        raise HTTPException(409, "That gamertag is taken")
+    try:
+        # condition on the previous change time so two simultaneous changes can't both pass the cooldown
+        res = await db.users.update_one(
+            {"id": user["id"], "username_changed_at": user.get("username_changed_at")},
+            {"$set": {"username": new, "username_lower": new.lower(), "username_changed_at": now_iso()}})
+    except DuplicateKeyError:
+        raise HTTPException(409, "That gamertag is taken")
+    if not res.modified_count:
+        raise HTTPException(409, "Your gamertag was just changed. Refresh and try again")
+    return await user_public(await db.users.find_one({"id": user["id"]}, {"_id": 0}))
+
+
 @api.put("/users/me")
 async def update_me(data: UserUpdate, user=Depends(current_user)):
     upd = {k: v for k, v in data.model_dump().items() if v is not None}

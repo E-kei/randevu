@@ -63,6 +63,7 @@ export type User = {
   avatar_path: string | null;
   badges: string[];
   featured_badge: string | null;
+  next_username_change_at?: string | null;
   has_password?: boolean;
 };
 export type Comment = { id: string; post_id: string; body: string; created_at: string; author: Author };

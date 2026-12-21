@@ -7,8 +7,10 @@ import { VisibleContext } from "@/src/visibility";
 import { fonts, spacing, useTheme } from "@/src/theme";
 import { PostCard } from "@/src/components/PostCard";
 import { Button, EmptyState, SkeletonCard } from "@/src/components/ui";
+import { AdSlot } from "@/src/components/AdSlot";
 
 const PAGE = 20;
+const AD_EVERY = 5; // a sponsored card after every 5 posts
 
 type Props = {
   params: Record<string, string>;
@@ -43,7 +45,12 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
       keyExtractor={(p) => p.id}
       onViewableItemsChanged={onViewable}
       viewabilityConfig={viewConfig}
-      renderItem={({ item, index }) => <PostCard post={item} index={index} variant={variant} />}
+      renderItem={({ item, index }) => (
+        <>
+          <PostCard post={item} index={index} variant={variant} />
+          {variant === "feed" && (index + 1) % AD_EVERY === 0 ? <AdSlot placement="feed" testID={`feed-ad-${index}`} /> : null}
+        </>
+      )}
       ListHeaderComponent={header}
       contentContainerStyle={{ paddingTop: variant === "thread" ? 0 : spacing.sm, paddingBottom: bottomPad }}
       onEndReached={() => q.hasNextPage && !q.isFetchingNextPage && q.fetchNextPage()}

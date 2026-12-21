@@ -15,6 +15,7 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { youtubeId } from "@/src/components/MediaView";
 import { LikeButton } from "@/src/components/PostCard";
 import { useSharePost } from "@/src/sharePost";
+import { AdSlot, useShowAds } from "@/src/components/AdSlot";
 import { TypewriterText } from "@/src/components/TypewriterText";
 import { Avatar, Button, EmptyState } from "@/src/components/ui";
 import { BadgeIcon } from "@/src/components/Badge";
@@ -125,6 +126,11 @@ export function Reels({ bottomPad, topPad }: { bottomPad: number; topPad: number
     getNextPageParam: (last, all) => (last.length < PAGE ? undefined : all.length * PAGE),
   });
   const posts = q.data?.pages.flat() ?? [];
+  const showAds = useShowAds("clips");
+  // A full-screen sponsored page after every 4 clips.
+  const items: (Post | { ad: true; id: string })[] = showAds
+    ? posts.flatMap((p, i) => ((i + 1) % 4 === 0 ? [p, { ad: true as const, id: `ad-${i}` }] : [p]))
+    : posts;
   const onViewable = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     if (viewableItems[0]) setActiveId(String(viewableItems[0].key));
   }).current;
@@ -147,9 +153,12 @@ export function Reels({ bottomPad, topPad }: { bottomPad: number; topPad: number
       ) : (
         <FlatList
           testID="reels-list"
-          data={posts}
+          data={items}
           keyExtractor={(p) => p.id}
-          renderItem={({ item, index }) => (
+          renderItem={({ item }) =>
+            "ad" in item ? (
+              <AdSlot placement="clips" testID={`clips-${item.id}`} height={height} />
+            ) : (
             <Reel
               post={item}
               height={height}
@@ -158,7 +167,8 @@ export function Reels({ bottomPad, topPad }: { bottomPad: number; topPad: number
               bottomPad={bottomPad}
               onToggleMute={() => setMuted((m) => !m)}
             />
-          )}
+            )
+          }
           pagingEnabled
           snapToInterval={height}
           decelerationRate="fast"
