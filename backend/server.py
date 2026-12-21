@@ -1061,6 +1061,9 @@ async def delete_account(data: DeleteAccountIn, user=Depends(current_user)):
     await db.posts.update_many({"lfg.joined": uid}, {"$pull": {"lfg.joined": uid}})
     await db.users.update_many({"blocked": uid}, {"$pull": {"blocked": uid}})
     await db.email_codes.delete_many({"user_id": uid})
+    thread_ids = [t["id"] async for t in db.dm_threads.find({"members": uid}, {"id": 1})]
+    await db.dm_messages.delete_many({"thread_id": {"$in": thread_ids}})
+    await db.dm_threads.delete_many({"id": {"$in": thread_ids}})
     await db.users.delete_one({"id": uid})
     return {"ok": True}
 
@@ -1489,7 +1492,9 @@ async def dm_list(user=Depends(current_user)):
         if o and _dm_blocked(user, o):
             continue
         lm = t["last_message"]
-        unread = lm["author_id"] != user["id"] and lm["created_at"] > (t.get("read_at") or {}).get(user["id"], "")
+        read = (t.get("read_at") or {}).get(user["id"], "")
+        incoming = (t.get("last_in") or {}).get(user["id"]) or (lm["created_at"] if lm["author_id"] != user["id"] else "")
+        unread = incoming > read
         out.append({"id": t["id"], "other": author_card(o, oid), "last_message": lm, "updated_at": t["updated_at"], "unread": unread})
     return out
 
@@ -1504,7 +1509,9 @@ async def dm_messages(thread_id: str, user=Depends(current_user)):
     t, other = await _dm_thread_for(thread_id, user)
     docs = await db.dm_messages.find({"thread_id": thread_id}, {"_id": 0}).sort("created_at", -1).limit(300).to_list(300)
     docs.reverse()
-    await db.dm_threads.update_one({"id": thread_id}, {"$set": {f"read_at.{user['id']}": now_iso()}})
+    seen = max((m["created_at"] for m in docs if m["author_id"] != user["id"]), default=None)
+    if seen:  # only messages actually returned count as read
+        await db.dm_threads.update_one({"id": thread_id}, {"$max": {f"read_at.{user['id']}": seen}})
     return {"id": thread_id, "other": author_card(other, other["id"]), "messages": docs,
             "can_send": not _dm_blocked(user, other) and other.get("username") != "former player"}
 
@@ -1518,9 +1525,9 @@ async def dm_send(thread_id: str, data: MessageIn, user=Depends(current_user)):
     m = {"id": str(uuid.uuid4()), "thread_id": thread_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
     await db.dm_messages.insert_one(m)
     m.pop("_id", None)
-    await db.dm_threads.update_one({"id": thread_id}, {"$set": {
-        "last_message": {"body": m["body"][:140], "author_id": user["id"], "created_at": m["created_at"]},
-        "updated_at": m["created_at"], f"read_at.{user['id']}": m["created_at"]}})
+    await db.dm_threads.update_one({"id": thread_id}, {
+        "$set": {"last_message": {"body": m["body"][:140], "author_id": user["id"], "created_at": m["created_at"]}},
+        "$max": {"updated_at": m["created_at"], f"last_in.{other['id']}": m["created_at"]}})
     return m
 
 

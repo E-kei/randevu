@@ -15,6 +15,9 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 7
+- Direct messages: /messages inbox, /dm/[id] chat (3s polling), Message button on profiles, unread badges (sidebar + mobile home header). Collections dm_threads (key unique, members, last_message, last_in, read_at) and dm_messages. Block either way prevents messaging; hate filter applies; account deletion removes the user's conversations.
+
 ## Dec 2026 — iteration 6
 - Gamertag change once every 14 days (PUT /api/users/me/username, Edit profile GAMERTAG section)
 - Google AdSense (ca-pub-1482898462758466): ads.txt + verification meta; AdSlot after every 5th post on home feed and full-screen page after every 4 clips; hidden for store-badge owners; empty/blocked ads hide (clips show "Go ad-free" promo). Needs ad unit IDs in frontend/.env EXPO_PUBLIC_ADSENSE_SLOT_FEED / EXPO_PUBLIC_ADSENSE_SLOT_CLIPS (currently empty -> no ads)
