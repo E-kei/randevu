@@ -32,6 +32,7 @@ function Sidebar() {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("/activity/unread"), refetchInterval: 15000, enabled: !!user });
+  const dmUnread = useQuery({ queryKey: ["dm-unread"], queryFn: () => api<{ count: number }>("/dms/unread"), refetchInterval: 15000, enabled: !!user });
 
   const items: NavItem[] = [
     { key: "home", label: "Home", icon: "home", href: "/", match: (p) => p === "/" },
@@ -43,6 +44,7 @@ function Sidebar() {
     { key: "help", label: "Help Hub", icon: "help-buoy", href: "/help", match: (p) => p === "/help" },
     { key: "store", label: "Badge Store", icon: "diamond", href: "/store", match: (p) => p === "/store" },
     { key: "activity", label: "Activity", icon: "notifications", href: "/activity", match: (p) => p === "/activity", authOnly: true, badge: unread.data?.count },
+    { key: "messages", label: "Messages", icon: "mail", href: "/messages", match: (p) => p === "/messages" || p.startsWith("/dm/"), authOnly: true, badge: dmUnread.data?.count },
     { key: "squads", label: "My Squads", icon: "chatbox-ellipses", href: "/squads", match: (p) => p === "/squads" || p.startsWith("/squad/"), authOnly: true },
     ...(user ? [{ key: "profile", label: "Profile", icon: "person", href: `/user/${user.id}`, match: (p: string) => p === `/user/${user.id}` }] : []),
     { key: "settings", label: "Settings", icon: "settings", href: "/settings", match: (p) => p === "/settings", authOnly: true },

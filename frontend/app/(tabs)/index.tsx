@@ -28,6 +28,7 @@ export default function Home() {
   const { desktop } = useLayout();
   const [sort, setSort] = useState("new");
   const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("/activity/unread"), refetchInterval: 15000, enabled: !!user });
+  const dmUnread = useQuery({ queryKey: ["dm-unread"], queryFn: () => api<{ count: number }>("/dms/unread"), refetchInterval: 15000, enabled: !!user });
   const hubGames = user?.games.length ? [...user.games, ...GAMES.filter((g) => !user.games.includes(g))] : GAMES;
 
   const quickLinks = (
@@ -70,6 +71,16 @@ export default function Home() {
               <Ionicons name="people" size={16} color={colors.onBrandSecondary} />
               <Text style={styles.lfgText}>LFG</Text>
             </PressableScale>
+            {user ? (
+            <PressableScale testID="home-messages-button" accessibilityLabel="Messages" onPress={() => router.push("/messages")} style={styles.bell}>
+              <Ionicons name="mail-outline" size={22} color={colors.onSurface} />
+              {dmUnread.data?.count ? (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText} testID="home-dm-unread-count">{dmUnread.data.count > 9 ? "9+" : dmUnread.data.count}</Text>
+                </View>
+              ) : null}
+            </PressableScale>
+            ) : null}
             {user ? (
             <PressableScale testID="home-activity-button" onPress={() => router.push("/activity")} style={styles.bell}>
               <Ionicons name="notifications-outline" size={22} color={colors.onSurface} />

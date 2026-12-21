@@ -24,6 +24,9 @@ export type Activity = {
 };
 export type Message = { id: string; post_id: string; author_id: string; body: string; created_at: string; author: Author };
 export type SquadChat = { messages: Message[]; members: Author[]; leader_id: string; title: string; logo_path?: string | null };
+export type DmMessage = { id: string; thread_id: string; author_id: string; body: string; created_at: string };
+export type DmThread = { id: string; other: Author; last_message: { body: string; author_id: string; created_at: string }; updated_at: string; unread: boolean };
+export type DmChat = { id: string; other: Author; messages: DmMessage[]; can_send: boolean };
 export type Post = {
   id: string;
   category: Category;

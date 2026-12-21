@@ -1440,6 +1440,90 @@ async def seed():
         })
 
 
+# ---------------- Direct messages ----------------
+class DmStartIn(BaseModel):
+    user_id: str = Field(min_length=1, max_length=64)
+
+
+def _dm_blocked(a: dict, b: dict) -> bool:
+    return b["id"] in (a.get("blocked") or []) or a["id"] in (b.get("blocked") or [])
+
+
+async def _dm_thread_for(thread_id: str, user: dict) -> tuple[dict, dict]:
+    t = await db.dm_threads.find_one({"id": thread_id, "members": user["id"]}, {"_id": 0})
+    if not t:
+        raise HTTPException(404, "Conversation not found")
+    other_id = next((m for m in t["members"] if m != user["id"]), user["id"])
+    other = await db.users.find_one({"id": other_id}, {"_id": 0}) or {"id": other_id, "username": "former player", "blocked": []}
+    return t, other
+
+
+@api.post("/dms/start")
+async def dm_start(data: DmStartIn, user=Depends(current_user)):
+    if data.user_id == user["id"]:
+        raise HTTPException(400, "You can't message yourself")
+    other = await db.users.find_one({"id": data.user_id}, {"_id": 0})
+    if not other:
+        raise HTTPException(404, "Player not found")
+    if _dm_blocked(user, other):
+        raise HTTPException(403, "You can't message this player")
+    members = sorted([user["id"], other["id"]])
+    key = "|".join(members)
+    now = now_iso()
+    await db.dm_threads.update_one(
+        {"key": key},
+        {"$setOnInsert": {"id": str(uuid.uuid4()), "key": key, "members": members, "last_message": None, "created_at": now, "updated_at": now, "read_at": {}}},
+        upsert=True)
+    t = await db.dm_threads.find_one({"key": key}, {"_id": 0, "id": 1})
+    return {"id": t["id"]}
+
+
+@api.get("/dms")
+async def dm_list(user=Depends(current_user)):
+    docs = await db.dm_threads.find({"members": user["id"], "last_message": {"$ne": None}}, {"_id": 0}).sort("updated_at", -1).limit(100).to_list(100)
+    other_ids = [next((m for m in t["members"] if m != user["id"]), user["id"]) for t in docs]
+    others = {u["id"]: u async for u in db.users.find({"id": {"$in": other_ids}}, {**CARD_FIELDS, "blocked": 1})}
+    out = []
+    for t, oid in zip(docs, other_ids):
+        o = others.get(oid)
+        if o and _dm_blocked(user, o):
+            continue
+        lm = t["last_message"]
+        unread = lm["author_id"] != user["id"] and lm["created_at"] > (t.get("read_at") or {}).get(user["id"], "")
+        out.append({"id": t["id"], "other": author_card(o, oid), "last_message": lm, "updated_at": t["updated_at"], "unread": unread})
+    return out
+
+
+@api.get("/dms/unread")
+async def dm_unread(user=Depends(current_user)):
+    return {"count": sum(1 for t in await dm_list(user) if t["unread"])}
+
+
+@api.get("/dms/{thread_id}/messages")
+async def dm_messages(thread_id: str, user=Depends(current_user)):
+    t, other = await _dm_thread_for(thread_id, user)
+    docs = await db.dm_messages.find({"thread_id": thread_id}, {"_id": 0}).sort("created_at", -1).limit(300).to_list(300)
+    docs.reverse()
+    await db.dm_threads.update_one({"id": thread_id}, {"$set": {f"read_at.{user['id']}": now_iso()}})
+    return {"id": thread_id, "other": author_card(other, other["id"]), "messages": docs,
+            "can_send": not _dm_blocked(user, other) and other.get("username") != "former player"}
+
+
+@api.post("/dms/{thread_id}/messages")
+async def dm_send(thread_id: str, data: MessageIn, user=Depends(current_user)):
+    t, other = await _dm_thread_for(thread_id, user)
+    if _dm_blocked(user, other) or other.get("username") == "former player":
+        raise HTTPException(403, "You can't message this player")
+    await moderation.check_text(db, user, "direct message", data.body)
+    m = {"id": str(uuid.uuid4()), "thread_id": thread_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
+    await db.dm_messages.insert_one(m)
+    m.pop("_id", None)
+    await db.dm_threads.update_one({"id": thread_id}, {"$set": {
+        "last_message": {"body": m["body"][:140], "author_id": user["id"], "created_at": m["created_at"]},
+        "updated_at": m["created_at"], f"read_at.{user['id']}": m["created_at"]}})
+    return m
+
+
 # ---------------- Post permalinks (link previews) ----------------
 DEFAULT_OG_IMAGE = "https://images.unsplash.com/photo-1715279240000-9a50953e327d?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200"
 YT_RE = re.compile(r"(?:youtube\.com/(?:watch\?v=|shorts/|embed/)|youtu\.be/)([A-Za-z0-9_-]{6,})")
@@ -1533,6 +1617,9 @@ async def startup():
     try:
         await db.login_attempts.create_index("at", expireAfterSeconds=int(LOGIN_WINDOW.total_seconds()))
         await db.login_attempts.create_index([("email", 1), ("at", 1)])
+        await db.dm_threads.create_index("key", unique=True)
+        await db.dm_threads.create_index([("members", 1), ("updated_at", -1)])
+        await db.dm_messages.create_index([("thread_id", 1), ("created_at", -1)])
     except Exception as e:
         logger.error("login_attempts index failed: %s", e)
     try:

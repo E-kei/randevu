@@ -33,6 +33,7 @@ export default function Profile() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [tab, setTab] = useState("all");
   const [busy, setBusy] = useState(false);
+  const [dmBusy, setDmBusy] = useState(false);
   const [modTarget, setModTarget] = useState<{ type: "user"; id: string; userId: string; username: string } | null>(null);
   const q = useQuery({ queryKey: ["user", id], queryFn: () => api<User>(`/users/${id}`) });
   const isMe = me?.id === id;
@@ -82,6 +83,18 @@ export default function Profile() {
       toast("Unblocked", { type: "success" });
     } catch (e: any) {
       toast(e.message, { type: "error" });
+    }
+  };
+
+  const message = async () => {
+    setDmBusy(true);
+    try {
+      const t = await api<{ id: string }>("/dms/start", { method: "POST", body: { user_id: id } });
+      router.push(`/dm/${t.id}`);
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+    } finally {
+      setDmBusy(false);
     }
   };
 
@@ -142,6 +155,7 @@ export default function Profile() {
           ) : (
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
               <Button testID="profile-follow-button" small variant={u.is_following ? "ghost" : "primary"} label={u.is_following ? "Following" : "Follow"} loading={busy} onPress={follow} />
+              <Button testID="profile-message-button" small variant="ghost" label="Message" icon="mail-outline" loading={dmBusy} onPress={message} />
               <Button testID="profile-more-button" small variant="ghost" label="" icon="ellipsis-horizontal" onPress={() => setModTarget({ type: "user", id: u.id, userId: u.id, username: u.username })} />
             </View>
           )}
