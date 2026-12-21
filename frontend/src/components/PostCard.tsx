@@ -24,6 +24,7 @@ import { SquadLogo } from "@/src/components/SquadLogo";
 import { useIsVisible } from "@/src/visibility";
 import { LatestComment, QuickReply } from "@/src/components/QuickReply";
 import { ModerationSheet } from "@/src/components/Sheet";
+import { useSharePost } from "@/src/sharePost";
 
 export const ago = (iso: string) => formatDistanceToNowStrict(new Date(iso), { addSuffix: false }).replace(/ (\w)\w*$/, "$1");
 
@@ -194,6 +195,7 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
   const open = () => !full && router.push(`/post/${post.id}`);
   const openGame = () => router.push({ pathname: "/game/[name]", params: { name: post.game } });
   const [replying, setReplying] = useState(false);
+  const sharePost = useSharePost();
   const [commentCount, setCommentCount] = useState(post.comment_count);
   const [latest, setLatest] = useState(post.latest_comment);
   const [modTarget, setModTarget] = useState<{ type: "post"; id: string; userId: string; username: string } | null>(null);
@@ -290,9 +292,13 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
             testID={`share-button-${post.id}`}
             style={styles.action}
             hitSlop={8}
-            onPress={() => Share.share({ message: `${post.title || post.body.slice(0, 80)} — via Randevu @${post.author.username}` }).catch(() => {})}
+            accessibilityLabel="Share post link"
+            onPress={() => sharePost.share(post)}
           >
             <Ionicons name="share-social-outline" size={19} color={colors.muted} />
+          </Pressable>
+          <Pressable testID={`copy-link-button-${post.id}`} style={styles.action} hitSlop={8} accessibilityLabel="Copy post link" onPress={() => sharePost.copy(post)}>
+            <Ionicons name="link-outline" size={19} color={colors.muted} />
           </Pressable>
           {post.author.id !== user?.id ? (
             <Pressable testID={`post-more-button-${post.id}`} style={[styles.action, { marginLeft: "auto", minWidth: 36, justifyContent: "flex-end" }]} hitSlop={8} onPress={() => setModTarget({ type: "post", id: post.id, userId: post.author.id, username: post.author.username })}>

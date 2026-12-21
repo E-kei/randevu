@@ -13,6 +13,7 @@ export const BADGES: BadgeDef[] = [
   { id: "legend", label: "Legend", icon: "diamond", color: "#00E5FF" },
   { id: "clutch_king", label: "Clutch King", icon: "flash", color: "#FFEA00" },
   { id: "neon_crown", label: "Neon Crown", icon: "star", color: "#FF4081" },
+  { id: "rookie", label: "Rookie", icon: "rocket", color: "#69F0AE" },
 ];
 
 export const getBadge = (id?: string | null) => (id ? BADGES.find((b) => b.id === id) : undefined);

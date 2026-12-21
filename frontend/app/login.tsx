@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { Redirect, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import Animated, { FadeInDown } from "react-native-reanimated";
@@ -14,6 +14,8 @@ import { Button, Chip } from "@/src/components/ui";
 import { GAMES } from "@/src/games";
 import { isWeb, useLayout } from "@/src/responsive";
 import { Ionicons } from "@/src/components/Icon";
+import { ColorPicker } from "@/src/components/ColorPicker";
+import { safeNext, saveNext, takeNext } from "@/src/nextPath";
 
 export default function Login() {
   const styles = useStyles();
@@ -22,16 +24,20 @@ export default function Login() {
   const router = useRouter();
   const { user, login, register, googleSignIn } = useAuth();
   const [gBusy, setGBusy] = useState(false);
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(useLocalSearchParams<{ mode?: string }>().mode === "register" ? "register" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
   const [games, setGames] = useState<string[]>([]);
+  const [color, setColor] = useState<string | null>(null);
+  const params = useLocalSearchParams<{ next?: string; mode?: string }>();
+  // Destination after sign-in: ?next=… or the one saved before the Google redirect.
+  const [next] = useState(() => safeNext(params.next) ?? (isWeb ? takeNext() : null));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { desktop } = useLayout();
 
-  if (user) return <Redirect href="/(tabs)" />;
+  if (user) return <Redirect href={(next ?? "/(tabs)") as any} />;
 
   const submit = async () => {
     setError("");
@@ -42,8 +48,8 @@ export default function Login() {
     setBusy(true);
     try {
       if (mode === "login") await login(email, password);
-      else await register(username, email, password, games);
-      router.replace("/(tabs)");
+      else await register(username, email, password, games, color);
+      router.replace((next ?? "/(tabs)") as any);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -55,6 +61,7 @@ export default function Login() {
     setError("");
     setGBusy(true);
     try {
+      if (isWeb) saveNext(next);
       await googleSignIn(); // on success auth state changes and this screen redirects
     } catch (e: any) {
       setError(e.message ?? "Google sign-in failed, please try again");
@@ -110,6 +117,8 @@ export default function Login() {
             <Animated.View entering={FadeInDown}>
               <Text style={styles.label}>GAMERTAG</Text>
               <TextInput testID="register-username-input" value={username} onChangeText={setUsername} autoCapitalize="none" placeholder="NeonViper" placeholderTextColor={colors.muted} style={styles.input} />
+              <Text style={styles.label}>YOUR COLOR</Text>
+              <ColorPicker testID="register-color" value={color} onChange={setColor} />
             </Animated.View>
           )}
           <Text style={styles.label}>EMAIL</Text>

@@ -5,6 +5,7 @@ import { setAuthRequiredHandler } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { isAuthOnlyPath, isWeb } from "@/src/responsive";
 import { useToast } from "@/src/toast";
+import { currentPath, safeNext } from "@/src/nextPath";
 
 // Website visitors can browse while signed out. Any action that needs an account
 // (like, reply, follow, join, post) sends them to sign in instead of failing silently.
@@ -16,14 +17,18 @@ export function GuestGate() {
 
   useEffect(() => {
     setAuthRequiredHandler(() => {
-      toast("Sign in to join the conversation", { type: "info", action: { label: "Sign in", onPress: () => router.push("/login") } });
+      toast("Sign in to join the conversation", {
+        type: "info",
+        action: { label: "Sign in", onPress: () => router.push({ pathname: "/login", params: { next: currentPath() } }) },
+      });
     });
     return () => setAuthRequiredHandler(null);
   }, [router, toast]);
 
   useEffect(() => {
     if (isWeb && !loading && !user && isAuthOnlyPath(pathname)) {
-      router.replace("/login");
+      const next = safeNext(currentPath());
+      router.replace(next && next !== "/" ? { pathname: "/login", params: { next } } : "/login");
     }
   }, [loading, user, pathname, router]);
 

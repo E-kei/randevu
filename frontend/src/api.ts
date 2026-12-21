@@ -1,4 +1,6 @@
 export const BACKEND_URL = typeof window !== "undefined" && window.location ? window.location.origin : process.env.EXPO_PUBLIC_BACKEND_URL;
+// Permanent share link for a post: shows a rich preview in chats/social apps, then opens the post.
+export const postShareUrl = (id: string) => `${BACKEND_URL}/api/p/${id}`;
 
 let token: string | null = null;
 export const setApiToken = (t: string | null) => {

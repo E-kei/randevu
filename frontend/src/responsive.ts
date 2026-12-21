@@ -12,9 +12,9 @@ export function useLayout() {
   return { desktop, wide: desktop && width >= WIDE_MIN, width };
 }
 
-// Screens a signed-out visitor may open; everything else requires sign-in.
+// Screens a signed-out visitor may open; everything else requires sign-in. Post permalinks are public.
 export const PUBLIC_PATHS = ["/login", "/forgot-password"];
-export const isAuthOnlyPath = (p: string) => !PUBLIC_PATHS.includes(p);
+export const isAuthOnlyPath = (p: string) => !PUBLIC_PATHS.includes(p) && !p.startsWith("/post/");
 
 // Screens that render full-bleed (no sidebar) on desktop.
 export const BARE_PATHS = ["/login", "/forgot-password"];

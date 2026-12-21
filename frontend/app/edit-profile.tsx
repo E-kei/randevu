@@ -11,6 +11,7 @@ import { GAMES, PLATFORMS } from "@/src/games";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
 import { Avatar, Button, Chip, StackHeader } from "@/src/components/ui";
+import { ColorPicker } from "@/src/components/ColorPicker";
 import { BadgePill } from "@/src/components/Badge";
 import { pickAndUploadSquareImage } from "@/src/pickImage";
 
@@ -30,6 +31,7 @@ export default function EditProfile() {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [badge, setBadge] = useState<string | null>(user?.featured_badge ?? null);
   const owned = user?.badges ?? [];
+  const [color, setColor] = useState<string | null>(user?.avatar_color ?? null);
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!user || loadedFor.current === user.id) return;
@@ -39,6 +41,7 @@ export default function EditProfile() {
     setPlatforms(user.platforms ?? []);
     setPhoto(user.avatar_path ?? null);
     setBadge(user.featured_badge ?? null);
+    setColor(user.avatar_color);
   }, [user]);
 
   const pickPhoto = async () => {
@@ -57,7 +60,7 @@ export default function EditProfile() {
   const save = async () => {
     setBusy(true);
     try {
-      const u = await api<User>("/users/me", { method: "PUT", body: { bio, games, platforms, avatar_path: photo ?? "", featured_badge: badge ?? "" } });
+      const u = await api<User>("/users/me", { method: "PUT", body: { bio, games, platforms, avatar_path: photo ?? "", featured_badge: badge ?? "", avatar_color: color ?? undefined } });
       setUser(u);
       qc.invalidateQueries({ queryKey: ["user"] });
       qc.invalidateQueries({ queryKey: ["posts"] });
@@ -76,13 +79,15 @@ export default function EditProfile() {
       <KeyboardAwareScrollView bottomOffset={24} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xl, gap: spacing.sm }}>
         <Text style={styles.label}>PROFILE PICTURE</Text>
         <View style={styles.photoRow}>
-          {user ? <Avatar testID="edit-avatar-preview" name={user.username} color={user.avatar_color} photo={photo} size={72} /> : null}
+          {user ? <Avatar testID="edit-avatar-preview" name={user.username} color={color ?? user.avatar_color} photo={photo} size={72} /> : null}
           <View style={{ flex: 1, gap: spacing.sm }}>
             <Button testID="edit-photo-button" small variant="secondary" icon="image-outline" label={photo ? "Change photo" : "Upload photo"} loading={photoBusy} onPress={pickPhoto} />
             {photo ? <Button testID="edit-photo-remove" small variant="ghost" icon="trash-outline" label="Use letters instead" onPress={() => setPhoto(null)} /> : null}
           </View>
           {photoBusy ? <ActivityIndicator color={colors.brandPrimary} /> : null}
         </View>
+        <Text style={styles.label}>YOUR COLOR</Text>
+        <ColorPicker testID="edit-color" value={color} onChange={setColor} />
         <Text style={styles.label}>BADGE BESIDE YOUR NAME</Text>
         {owned.length ? (
           <View style={styles.wrap} testID="edit-badge-picker">

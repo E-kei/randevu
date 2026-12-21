@@ -16,7 +16,7 @@ type AuthCtx = {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (username: string, email: string, password: string, games: string[]) => Promise<void>;
+  register: (username: string, email: string, password: string, games: string[], avatarColor?: string | null) => Promise<void>;
   logout: () => Promise<void>;
   googleSignIn: () => Promise<void>;
   setUser: (u: User) => void;
@@ -94,8 +94,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    async (username: string, email: string, password: string, games: string[]) => {
-      await finish(await api("/auth/register", { method: "POST", body: { username: username.trim(), email: email.trim(), password, games } }));
+    async (username: string, email: string, password: string, games: string[], avatarColor?: string | null) => {
+      await finish(await api("/auth/register", { method: "POST", body: { username: username.trim(), email: email.trim(), password, games, avatar_color: avatarColor ?? undefined } }));
     },
     [finish],
   );

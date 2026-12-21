@@ -3,6 +3,7 @@ import os
 import logging
 import time
 import uuid
+import json
 import re
 import secrets
 import xml.etree.ElementTree as ET
@@ -18,6 +19,9 @@ import requests
 from dotenv import load_dotenv
 from fastapi import FastAPI, APIRouter, Query, HTTPException, Depends, UploadFile, File, Header, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi import Request
+from fastapi.responses import HTMLResponse
+from html import escape as html_escape
 from motor.motor_asyncio import AsyncIOMotorClient
 
 import push
@@ -133,6 +137,8 @@ STORE_BADGES = [
     {"id": "neon_crown", "label": "Neon Crown", "icon": "star", "color": "#FF4081", "price": 199},
 ]
 BADGES += [{k: b[k] for k in ("id", "label", "icon", "color")} for b in STORE_BADGES]
+WELCOME_BADGE = {"id": "rookie", "label": "Rookie", "icon": "rocket", "color": "#69F0AE"}
+BADGES.append(WELCOME_BADGE)
 STORE_BY_KEY = {f"badge_{b['id']}": b for b in STORE_BADGES}
 BADGE_IDS = {b["id"] for b in BADGES}
 BADGE_LABEL = {b["id"]: b["label"] for b in BADGES}
@@ -155,6 +161,7 @@ class RegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8)
     games: List[str] = []
+    avatar_color: Optional[str] = None
 
 
 class LoginIn(BaseModel):
@@ -188,6 +195,7 @@ class UserUpdate(BaseModel):
     platforms: Optional[List[str]] = None
     avatar_path: Optional[str] = Field(default=None, max_length=300)  # "" removes the photo
     featured_badge: Optional[str] = Field(default=None, max_length=30)  # "" hides the badge
+    avatar_color: Optional[str] = Field(default=None, max_length=9)
 
 
 class BadgeAwardIn(BaseModel):
@@ -272,6 +280,17 @@ async def current_user(authorization: Optional[str] = Header(default=None)) -> d
 GUEST = {"id": "", "username": "guest", "blocked": [], "games": [], "role": "guest"}
 
 
+async def guest_or_user(authorization: Optional[str] = Header(default=None)) -> dict:
+    """Signed-in user, or a read-only guest. Only used for public post permalinks."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return GUEST
+    try:
+        uid = decode_token(authorization.split(" ", 1)[1])
+    except HTTPException:
+        return GUEST
+    return await db.users.find_one({"id": uid}, {"_id": 0}) or GUEST
+
+
 async def optional_user(authorization: Optional[str] = Header(default=None)) -> dict:
     """Sign-in is required to see any content."""
     return await current_user(authorization)
@@ -294,13 +313,16 @@ async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: 
     ).model_dump()
 
 
-async def create_user(username: str, email: str, password: str, games: List[str], role: str = "user", bio: str = "", verified: bool = False) -> dict:
+async def create_user(username: str, email: str, password: str, games: List[str], role: str = "user", bio: str = "", verified: bool = False,
+                      avatar_color: Optional[str] = None, welcome: bool = False) -> dict:
     doc = {
         "id": str(uuid.uuid4()), "username": username, "username_lower": username.lower(), "email": email.lower(),
         "password_hash": hash_pw(password), "role": role, "bio": bio, "games": games, "platforms": [],
-        "avatar_color": AVATAR_COLORS[hash(username) % len(AVATAR_COLORS)], "created_at": now_iso(),
+        "avatar_color": avatar_color if avatar_color in AVATAR_COLORS else AVATAR_COLORS[hash(username) % len(AVATAR_COLORS)], "created_at": now_iso(),
         "verified": verified, "blocked": [],
     }
+    if welcome:  # every new sign-up gets the free starter badge, shown right away
+        doc.update({"badges": [WELCOME_BADGE["id"]], "featured_badge": WELCOME_BADGE["id"]})
     await db.users.insert_one(doc)
     doc.pop("_id", None)
     return doc
@@ -316,15 +338,37 @@ async def register(data: RegisterIn):
         raise HTTPException(409, "Username is taken")
     if moderation.find_hate(data.username.replace("_", " ")) or moderation.find_hate(data.username):
         raise HTTPException(400, "Please pick a different username")
-    u = await create_user(data.username, data.email, data.password, data.games[:20])
+    u = await create_user(data.username, data.email, data.password, data.games[:20], avatar_color=data.avatar_color, welcome=True)
     return {"token": make_token(u["id"]), "user": await user_public(u)}
 
 
+LOGIN_WINDOW = timedelta(minutes=15)
+LOGIN_MAX_PER_EMAIL = 5
+LOGIN_MAX_PER_IP = 20
+
+
+def client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
+
+
 @api.post("/auth/login")
-async def login(data: LoginIn):
-    u = await db.users.find_one({"email": data.email.lower()}, {"_id": 0})
+async def login(data: LoginIn, request: Request):
+    email, ip = data.email.lower(), client_ip(request)
+    since = datetime.now(timezone.utc) - LOGIN_WINDOW
+    by_email = await db.login_attempts.find({"email": email, "at": {"$gt": since}}, {"_id": 0, "at": 1}).sort("at", 1).to_list(100)
+    by_ip = await db.login_attempts.count_documents({"ip": ip, "at": {"$gt": since}})
+    if len(by_email) >= LOGIN_MAX_PER_EMAIL or by_ip >= LOGIN_MAX_PER_IP:
+        oldest = by_email[0]["at"] if len(by_email) >= LOGIN_MAX_PER_EMAIL else since + timedelta(minutes=1)
+        if oldest.tzinfo is None:
+            oldest = oldest.replace(tzinfo=timezone.utc)
+        mins = max(1, int(((oldest + LOGIN_WINDOW) - datetime.now(timezone.utc)).total_seconds() // 60) + 1)
+        raise HTTPException(429, f"Too many sign-in attempts. Try again in {mins} minute{'s' if mins != 1 else ''}, or reset your password")
+    u = await db.users.find_one({"email": email}, {"_id": 0})
     if not u or not verify_pw(data.password, u.get("password_hash")):
+        await db.login_attempts.insert_one({"email": email, "ip": ip, "at": datetime.now(timezone.utc)})
         raise HTTPException(401, "Incorrect email or password")
+    await db.login_attempts.delete_many({"email": email})
     return {"token": make_token(u["id"]), "user": await user_public(u)}
 
 
@@ -369,7 +413,7 @@ async def google_session(data: GoogleSessionIn):
         u = await db.users.find_one({"id": u["id"]}, {"_id": 0})
     else:
         username = await unique_username(info.get("name", ""), email)
-        u = await create_user(username, email, "", [], verified=True)
+        u = await create_user(username, email, "", [], verified=True, welcome=True)
         await db.users.update_one({"id": u["id"]}, {"$set": {"password_hash": None, "google_linked": True}})
         u = await db.users.find_one({"id": u["id"]}, {"_id": 0})
     return {"token": make_token(u["id"]), "user": await user_public(u), "is_new": not u.get("games")}
@@ -386,6 +430,8 @@ async def update_me(data: UserUpdate, user=Depends(current_user)):
     upd = {k: v for k, v in data.model_dump().items() if v is not None}
     if upd.get("bio"):
         await moderation.check_text(db, user, "profile bio", upd["bio"])
+    if "avatar_color" in upd and upd["avatar_color"] not in AVATAR_COLORS:
+        raise HTTPException(400, "Pick one of the available colors")
     if "avatar_path" in upd:
         if upd["avatar_path"] == "":
             upd["avatar_path"] = None
@@ -658,7 +704,7 @@ async def create_post(data: PostIn, user=Depends(current_user)):
 
 
 @api.get("/posts/{post_id}")
-async def get_post(post_id: str, user=Depends(optional_user)):
+async def get_post(post_id: str, user=Depends(guest_or_user)):
     d = await db.posts.find_one({"id": post_id}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Post not found")
@@ -813,7 +859,7 @@ async def send_message(post_id: str, data: MessageIn, user=Depends(current_user)
 
 
 @api.get("/posts/{post_id}/comments")
-async def list_comments(post_id: str, user=Depends(optional_user)):
+async def list_comments(post_id: str, user=Depends(guest_or_user)):
     q: dict = {"post_id": post_id}
     if user.get("blocked"):
         q["author_id"] = {"$nin": user["blocked"]}
@@ -1195,9 +1241,14 @@ async def download(path: str, token: Optional[str] = None, authorization: Option
     rec = await db.files.find_one({"storage_path": path})
     if not rec:
         raise HTTPException(404, "File not found")
-    if not raw:
+    if raw:
+        decode_token(raw)  # any signed-in user can view shared post media
+    elif not (
+        await db.posts.find_one({"media_path": path}, {"_id": 1})
+        or await db.users.find_one({"avatar_path": path}, {"_id": 1})
+    ):
+        # signed-out visitors (public post links, link previews) may only see post media and profile photos
         raise HTTPException(401, "Not authenticated")
-    decode_token(raw)  # any signed-in user can view shared post media
     if path in _file_cache:
         data, ctype = _file_cache[path]
     else:
@@ -1341,6 +1392,52 @@ async def seed():
         })
 
 
+# ---------------- Post permalinks (link previews) ----------------
+DEFAULT_OG_IMAGE = "https://images.unsplash.com/photo-1715279240000-9a50953e327d?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200"
+YT_RE = re.compile(r"(?:youtube\.com/(?:watch\?v=|shorts/|embed/)|youtu\.be/)([A-Za-z0-9_-]{6,})")
+
+
+def public_origin(request: Request) -> str:
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+    return f"{proto}://{host}"
+
+
+@api.get("/p/{post_id}", response_class=HTMLResponse)
+async def post_permalink(post_id: str, request: Request):
+    """Shareable post URL: serves Open Graph tags to link-preview bots, then sends people to the post."""
+    origin = public_origin(request)
+    d = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not d:
+        return HTMLResponse(f'<!doctype html><meta http-equiv="refresh" content="0;url={origin}/">', status_code=404)
+    author = await db.users.find_one({"id": d["author_id"]}, {"_id": 0, "username": 1}) or {"username": "player"}
+    target = f"{origin}/post/{post_id}"
+    title = (d.get("title") or "").strip() or f"@{author['username']} on Randevu"
+    desc = re.sub(r"\s+", " ", (d.get("body") or "").strip())[:200] or f"A post by @{author['username']} on Randevu, the gamer community."
+    image = DEFAULT_OG_IMAGE
+    if d.get("media_path") and d.get("media_type") == "image":
+        image = f"{origin}/api/files/{d['media_path']}"
+    elif d.get("video_url") and (m := YT_RE.search(d["video_url"])):
+        image = f"https://i.ytimg.com/vi/{m.group(1)}/hqdefault.jpg"
+    e = lambda v: html_escape(v, quote=True)  # noqa: E731
+    js_target = json.dumps(target).replace("<", "\\u003c")
+    html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>{e(title)} · Randevu</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="{e(desc)}">
+<link rel="canonical" href="{e(target)}">
+<meta property="og:type" content="article"><meta property="og:site_name" content="Randevu">
+<meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}">
+<meta property="og:image" content="{e(image)}"><meta property="og:url" content="{e(target)}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{e(title)}">
+<meta name="twitter:description" content="{e(desc)}"><meta name="twitter:image" content="{e(image)}">
+<meta http-equiv="refresh" content="0;url={e(target)}">
+</head><body style="background:#0A0B0F;color:#F3F4F6;font-family:sans-serif">
+<p>Opening post… <a href="{e(target)}" style="color:#D4FF00">Continue to Randevu</a></p>
+<script>location.replace({js_target})</script></body></html>"""
+    return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
+
+
 # ---------------- Pro Badge Store ----------------
 @api.get("/store/badges")
 async def store_badges(user=Depends(optional_user)):
@@ -1385,6 +1482,11 @@ async def startup():
     except Exception as e:
         logger.error("seed failed: %s", e)
     await sync_payments_catalog()
+    try:
+        await db.login_attempts.create_index("at", expireAfterSeconds=int(LOGIN_WINDOW.total_seconds()))
+        await db.login_attempts.create_index([("email", 1), ("at", 1)])
+    except Exception as e:
+        logger.error("login_attempts index failed: %s", e)
     try:
         await run_in_threadpool(init_storage)
     except Exception as e:

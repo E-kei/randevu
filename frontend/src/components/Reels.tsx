@@ -14,6 +14,7 @@ import { api, mediaUrl, Post } from "@/src/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { youtubeId } from "@/src/components/MediaView";
 import { LikeButton } from "@/src/components/PostCard";
+import { useSharePost } from "@/src/sharePost";
 import { TypewriterText } from "@/src/components/TypewriterText";
 import { Avatar, Button, EmptyState } from "@/src/components/ui";
 import { BadgeIcon } from "@/src/components/Badge";
@@ -67,6 +68,7 @@ function ReelMedia({ post, active, muted }: { post: Post; active: boolean; muted
 function Reel({ post, height, active, muted, bottomPad, onToggleMute }: { post: Post; height: number; active: boolean; muted: boolean; bottomPad: number; onToggleMute: () => void }) {
   const styles = useStyles();
   const { colors } = useTheme();
+  const sharePost = useSharePost();
   const router = useRouter();
   return (
     <View style={[styles.reel, { height }]} testID={`reel-${post.id}`}>
@@ -97,7 +99,7 @@ function Reel({ post, height, active, muted, bottomPad, onToggleMute }: { post: 
         <Pressable
           testID={`reel-share-${post.id}`}
           style={styles.railBtn}
-          onPress={() => Share.share({ message: `${post.title || "Check this clip"} — @${post.author.username} on Randevu ${post.video_url ?? ""}` }).catch(() => {})}
+          onPress={() => sharePost.share(post)}
         >
           <Ionicons name="paper-plane-outline" size={26} color={colors.onSurface} />
         </Pressable>
