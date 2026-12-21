@@ -19,9 +19,10 @@ type Props = {
   variant?: "feed" | "thread";
   bottomPad: number;
   testID?: string;
+  ads?: boolean;
 };
 
-export function FeedList({ params, header, empty, variant = "feed", bottomPad, testID }: Props) {
+export function FeedList({ params, header, empty, variant = "feed", bottomPad, testID, ads = false }: Props) {
   const { colors } = useTheme();
   const qs = new URLSearchParams(params).toString();
   const q = useInfiniteQuery({
@@ -48,7 +49,7 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
       renderItem={({ item, index }) => (
         <>
           <PostCard post={item} index={index} variant={variant} />
-          {variant === "feed" && (index + 1) % AD_EVERY === 0 ? <AdSlot placement="feed" testID={`feed-ad-${index}`} /> : null}
+          {ads && (index + 1) % AD_EVERY === 0 && index < posts.length - 1 ? <AdSlot placement="feed" testID={`feed-ad-${index}`} /> : null}
         </>
       )}
       ListHeaderComponent={header}

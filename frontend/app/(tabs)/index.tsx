@@ -104,6 +104,7 @@ export default function Home() {
         />
       </View>
       <FeedList
+        ads
         key={sort}
         testID="home-feed"
         params={{ sort }}
