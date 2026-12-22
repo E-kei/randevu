@@ -7,7 +7,7 @@ import os
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from urllib.parse import urlparse
 
@@ -138,7 +138,7 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
         owned = await owned_pack_ids(user)
         creators = {u["id"]: u async for u in db.users.find({"id": {"$in": list({p["creator_id"] for p in packs})}}, card_fields)}
         counts = {r["_id"]: r["n"] async for r in db.emotes.aggregate([
-            {"$match": {"pack_id": {"$in": [p["id"] for p in packs]}, "status": "active"}}, {"$group": {"_id": "$pack_id", "n": {"$sum": 1}}}])}
+            {"$match": {"pack_id": {"$in": [p["id"] for p in packs]}, "status": "active", "retired": {"$ne": True}}}, {"$group": {"_id": "$pack_id", "n": {"$sum": 1}}}])}
         out = []
         for p in packs:
             out.append({
@@ -201,7 +201,8 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
         if not p or (p["status"] != "published" and not owned):
             raise HTTPException(404, "Pack not found")
         card = (await pack_cards([p], user))[0]
-        emotes = await db.emotes.find({"pack_id": pack_id, "status": "active"}, {"_id": 0}).sort("created_at", 1).to_list(MAX_EMOTES_PER_PACK)
+        q = {"pack_id": pack_id, "status": "active"} if owned else {"pack_id": pack_id, "status": "active", "retired": {"$ne": True}}
+        emotes = await db.emotes.find(q, {"_id": 0}).sort("created_at", 1).to_list(200)
         card["emotes"] = [emote_out(e, bool(owned), cover=e["id"] == p.get("cover_emote_id")) for e in emotes]
         return card
 
@@ -225,8 +226,15 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
             raise HTTPException(400, "This pack is free, claim it instead")
         if pack_id in await owned_pack_ids(user):
             raise HTTPException(400, "You already own this pack")
-        payments.stripe_ready()
         lookup_key = f"emote_pack:{pack_id}"
+        open_tx = await db.payment_transactions.find_one(
+            {"user_id": user["id"], "lookup_key": lookup_key, "payment_status": {"$in": ["pending", "paid"]}, "checkout_url": {"$exists": True},
+             "created_at": {"$gt": datetime.now(timezone.utc) - timedelta(minutes=30)}}, {"_id": 0}, sort=[("created_at", -1)])
+        if open_tx:
+            if open_tx["payment_status"] == "paid":
+                raise HTTPException(400, "Your payment for this pack is being processed")
+            return {"checkout_url": open_tx["checkout_url"], "session_id": open_tx["session_id"]}  # same session: Stripe can't charge twice
+        payments.stripe_ready()
         session = await run_in_threadpool(payments.create_checkout_session, dict(
             line_items=[{"price_data": {"currency": "usd", "unit_amount": p["price_cents"],
                                         "product_data": {"name": f"{p['name']} emote pack", "tax_code": "txcd_10000000",
@@ -237,7 +245,7 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
             payment_intent_data={"transfer_group": f"pack_{pack_id}"},
             metadata={"user_id": user["id"], "lookup_key": lookup_key}), False)
         await db.payment_transactions.insert_one({
-            "session_id": session.id, "user_id": user["id"], "lookup_key": lookup_key, "pack_id": pack_id,
+            "session_id": session.id, "user_id": user["id"], "lookup_key": lookup_key, "pack_id": pack_id, "checkout_url": session.url,
             "amount_cents": p["price_cents"], "currency": "usd", "status": "initiated", "payment_status": "pending",
             "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)})
         return {"checkout_url": session.url, "session_id": session.id}
@@ -430,9 +438,9 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
         await moderation.check_text(db, user, "emote pack", upd.get("name", ""), upd.get("description", ""))
         if upd.get("status") and upd["status"] not in ("draft", "published", "unlisted"):
             raise HTTPException(400, "Invalid status")
-        if upd.get("status") == "published" and not await db.emotes.count_documents({"pack_id": pack_id, "status": "active"}):
+        if upd.get("status") == "published" and not await db.emotes.count_documents({"pack_id": pack_id, "status": "active", "retired": {"$ne": True}}):
             raise HTTPException(400, "Add at least one emote before publishing")
-        if upd.get("cover_emote_id") and not await db.emotes.find_one({"id": upd["cover_emote_id"], "pack_id": pack_id, "status": "active"}):
+        if upd.get("cover_emote_id") and not await db.emotes.find_one({"id": upd["cover_emote_id"], "pack_id": pack_id, "status": "active", "retired": {"$ne": True}}):
             raise HTTPException(400, "Cover must be an emote from this pack")
         if upd.get("pricing_type", p.get("pricing_type")) == "free":
             upd["price_cents"] = 0
@@ -453,7 +461,7 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
         await require_creator(user)
         p = await own_pack(pack_id, user)
         card = (await pack_cards([p], user))[0]
-        emotes = await db.emotes.find({"pack_id": pack_id, "status": "active"}, {"_id": 0}).sort("created_at", 1).to_list(MAX_EMOTES_PER_PACK)
+        emotes = await db.emotes.find({"pack_id": pack_id, "status": "active", "retired": {"$ne": True}}, {"_id": 0}).sort("created_at", 1).to_list(MAX_EMOTES_PER_PACK)
         card["emotes"] = [emote_out(e, True) for e in emotes]
         card["cover_emote_id"] = p.get("cover_emote_id")
         return card
@@ -499,7 +507,7 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
         p = await own_pack(pack_id, user)
         if p["status"] == "removed":
             raise HTTPException(400, "This pack was removed")
-        if await db.emotes.count_documents({"pack_id": pack_id, "status": "active"}) >= MAX_EMOTES_PER_PACK:
+        if await db.emotes.count_documents({"pack_id": pack_id, "status": "active", "retired": {"$ne": True}}) >= MAX_EMOTES_PER_PACK:
             raise HTTPException(400, f"Packs hold up to {MAX_EMOTES_PER_PACK} emotes")
         code = await check_shortcode(shortcode)
         data = await file.read(MAX_GIF_BYTES + 1)
@@ -536,13 +544,14 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
     @router.delete("/creator/emotes/{emote_id}")
     async def remove_emote(emote_id: str, user=Depends(current_user)):
         await require_creator(user)
-        e = await db.emotes.find_one({"id": emote_id, "status": "active"}, {"_id": 0})
+        e = await db.emotes.find_one({"id": emote_id, "status": "active", "retired": {"$ne": True}}, {"_id": 0})
         if not e:
             raise HTTPException(404, "Emote not found")
         p = await own_pack(e["pack_id"], user)
-        await db.emotes.update_one({"id": emote_id}, {"$set": {"status": "removed", "removed_at": now_iso()}})
+        # retired: hidden from the pack and the creator's editor, but buyers keep it and old posts still render it
+        await db.emotes.update_one({"id": emote_id}, {"$set": {"retired": True, "retired_at": now_iso()}})
         if p.get("cover_emote_id") == emote_id:
-            nxt = await db.emotes.find_one({"pack_id": p["id"], "status": "active"}, {"_id": 0, "id": 1})
+            nxt = await db.emotes.find_one({"pack_id": p["id"], "status": "active", "retired": {"$ne": True}}, {"_id": 0, "id": 1})
             await db.emote_packs.update_one({"id": p["id"]}, {"$set": {"cover_emote_id": nxt["id"] if nxt else None}})
         return {"ok": True}
 
@@ -569,7 +578,7 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
         for d in docs:
             p = packs.get(d["pack_id"])
             unlocked = d["pack_id"] in owned or can_use_all(user)
-            if not p or (not unlocked and p.get("status") != "published"):
+            if not p or (not unlocked and (p.get("status") != "published" or d.get("retired"))):
                 continue
             out.append({**emote_out(d, unlocked, cover=p.get("cover_emote_id") == d["id"]), "pack_name": p["name"]})
         return sorted(out, key=lambda e: e["locked"])

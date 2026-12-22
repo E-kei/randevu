@@ -1069,6 +1069,8 @@ async def delete_account(data: DeleteAccountIn, user=Depends(current_user)):
     await db.posts.update_many({"lfg.joined": uid}, {"$pull": {"lfg.joined": uid}})
     await db.users.update_many({"blocked": uid}, {"$pull": {"blocked": uid}})
     await db.email_codes.delete_many({"user_id": uid})
+    # creator's packs leave the marketplace; buyers keep what they bought
+    await db.emote_packs.update_many({"creator_id": uid, "status": {"$ne": "removed"}}, {"$set": {"status": "removed", "updated_at": now_iso()}})
     thread_ids = [t["id"] async for t in db.dm_threads.find({"members": uid}, {"id": 1})]
     await db.dm_messages.delete_many({"thread_id": {"$in": thread_ids}})
     await db.dm_threads.delete_many({"id": {"$in": thread_ids}})
