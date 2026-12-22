@@ -15,6 +15,11 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 8
+- Google Ads tracking: gtag AW-18650383789 in public/index.html; SIGNUP (email register + Google new account) and PURCHASE (payment success, once per session) via src/googleAds.ts
+- Creator Emote Marketplace (backend/emotes.py): admin-approved creators, packs with shortcodes, price/free/limited-until, publish/unpublish/soft remove, storefront tagline; HMAC-signed emote image URLs; write-time shortcode resolution saved on posts/comments/squad msgs/DMs; picker (search/recent/packs) + inline rendering; Stripe checkout reuse; 85/15 split in creator_earnings; Stripe Connect (Accounts v2) payouts — Connect NOT enabled on the Stripe account yet, so earnings stay pending
+- Fixes: retired emotes stay usable for buyers; open checkout reused (no double pay); deleting a creator's account removes their packs from sale
+
 ## Dec 2026 — iteration 7
 - Direct messages: /messages inbox, /dm/[id] chat (3s polling), Message button on profiles, unread badges (sidebar + mobile home header). Collections dm_threads (key unique, members, last_message, last_in, read_at) and dm_messages. Block either way prevents messaging; hate filter applies; account deletion removes the user's conversations.
 
