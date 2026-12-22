@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { EmotePicker } from "@/src/components/EmotePicker";
 import { ActivityIndicator, Linking, Switch, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Image } from "expo-image";
@@ -150,6 +151,7 @@ export default function Compose() {
               />
             </Animated.View>
           )}
+          <View style={{ alignSelf: "flex-start" }}><EmotePicker testID="compose-emote-button" onPick={(c) => setBody((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}:${c}: `)} /></View>
           <TextInput
             testID="compose-body-input"
             value={body}

@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import * as Linking from "expo-linking";
 
 import { api, getApiToken, setApiToken, User } from "@/src/api";
+import { reportConversion } from "@/src/googleAds";
 import { storage } from "@/src/utils/storage";
 import { queryClient } from "@/src/query-client";
 import { cleanWebSessionId, extractSessionId, readWebSessionId, startGoogleSignIn } from "@/src/googleAuth";
@@ -31,7 +32,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const exchange = useCallback(async (sid: string) => {
     if (sentSessionIds.has(sid)) return false;
     sentSessionIds.add(sid);
-    const res = await api<{ token: string; user: User }>("/auth/session", { method: "POST", body: { session_id: sid } });
+    const res = await api<{ token: string; user: User; created?: boolean }>("/auth/session", { method: "POST", body: { session_id: sid } });
+    if (res.created) reportConversion("SIGNUP");
     setApiToken(res.token);
     await storage.secureSet(TOKEN_KEY, res.token);
     queryClient.clear();
@@ -96,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(
     async (username: string, email: string, password: string, games: string[], avatarColor?: string | null) => {
       await finish(await api("/auth/register", { method: "POST", body: { username: username.trim(), email: email.trim(), password, games, avatar_color: avatarColor ?? undefined } }));
+      reportConversion("SIGNUP");
     },
     [finish],
   );

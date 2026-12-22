@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@/src/components/Icon";
 
 import { api, User } from "@/src/api";
+import { reportPurchaseOnce } from "@/src/googleAds";
 import { useAuth } from "@/src/auth";
 import { getBadge } from "@/src/badges";
 import { fonts, makeStyles, spacing, useTheme } from "@/src/theme";
@@ -27,9 +28,12 @@ export default function PaymentSuccess() {
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const d = await api<{ payment_status: string; lookup_key: string }>(`/payments/status/${session_id}`);
-        setBadgeId(d.lookup_key?.replace(/^badge_/, "") ?? null);
-        if (d.payment_status === "paid") return setState("paid");
+        const d = await api<{ payment_status: string; lookup_key: string; amount_cents: number; currency: string }>(`/payments/status/${session_id}`);
+        setBadgeId(d.lookup_key ?? null);
+        if (d.payment_status === "paid") {
+          reportPurchaseOnce(session_id!, d.amount_cents, d.currency);
+          return setState("paid");
+        }
         if (d.payment_status === "failed" || d.payment_status === "expired") return setState(d.payment_status);
       } catch (e: any) {
         if (e?.status === 404) return setState("failed");
@@ -47,10 +51,13 @@ export default function PaymentSuccess() {
     if (state !== "paid" || !user) return;
     api<User>("/auth/me").then((u) => setUser(u)).catch(() => {});
     qc.invalidateQueries({ queryKey: ["store-badges"] });
+    qc.invalidateQueries({ queryKey: ["emote-library"] });
+    qc.invalidateQueries({ queryKey: ["emote-pack"] });
     qc.invalidateQueries({ queryKey: ["user"] });
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const b = getBadge(badgeId);
+  const packId = badgeId?.startsWith("emote_pack:") ? badgeId.slice("emote_pack:".length) : null;
+  const b = packId ? null : getBadge(badgeId?.replace(/^badge_/, "") ?? null);
   return (
     <View style={styles.root}>
       <StackHeader title="Payment" />
@@ -63,9 +70,13 @@ export default function PaymentSuccess() {
         ) : state === "paid" ? (
           <>
             <Ionicons name={(b?.icon ?? "checkmark-circle") as any} size={64} color={b?.color ?? colors.brandPrimary} />
-            <Text style={styles.title} testID="payment-success-title">{b ? `${b.label} unlocked!` : "Payment complete"}</Text>
-            <Text style={styles.text}>Pick it in Edit profile to show it beside your name.</Text>
-            <Button testID="payment-edit-profile" label="Show it off" onPress={() => router.replace("/edit-profile")} />
+            <Text style={styles.title} testID="payment-success-title">{packId ? "Emote pack unlocked!" : b ? `${b.label} unlocked!` : "Payment complete"}</Text>
+            <Text style={styles.text}>{packId ? "It's yours forever. Tap the smiley in any post, comment or chat to use it." : "Pick it in Edit profile to show it beside your name."}</Text>
+            {packId ? (
+              <Button testID="payment-open-pack" label="See my emotes" onPress={() => router.replace(`/emotes/pack/${packId}` as any)} />
+            ) : (
+              <Button testID="payment-edit-profile" label="Show it off" onPress={() => router.replace("/edit-profile")} />
+            )}
           </>
         ) : state === "pending" ? (
           <Text style={styles.text} testID="payment-pending">Your payment is still processing. Refresh this page in a minute.</Text>

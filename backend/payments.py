@@ -32,6 +32,21 @@ class CheckoutRequest(BaseModel):
     origin_url: str
 
 
+def create_checkout_session(kwargs: dict, managed: bool = True):
+    """managed=False for marketplace sales: the platform must be the seller to transfer the creator's share."""
+    if TAX_MODE == "full" and managed:
+        try:
+            return stripe.checkout.Session.create(**kwargs, managed_payments={"enabled": True})
+        except stripe.InvalidRequestError as e:
+            if "managed payments" not in str(e).lower() and "ineligible" not in str(e).lower():
+                raise
+    if TAX_MODE != "diy":
+        if stripe.tax.Settings.retrieve().status == "active":
+            return stripe.checkout.Session.create(**kwargs, automatic_tax={"enabled": True}, billing_address_collection="required")
+        logger.warning("Stripe Tax is not set up (head office address in Stripe Tax settings); no tax charged")
+    return stripe.checkout.Session.create(**kwargs)
+
+
 def make_router(db, current_user, catalog: list, fulfil, pre_check) -> tuple[APIRouter, callable]:
     router = APIRouter(prefix="/api")
     catalog_ids = {e["emergent_product_id"] for e in catalog}
@@ -64,18 +79,7 @@ def make_router(db, current_user, catalog: list, fulfil, pre_check) -> tuple[API
         except stripe.StripeError as e:
             logger.error("Stripe catalog sync failed: %s", e)
 
-    def create_session(kwargs: dict):
-        if TAX_MODE == "full":
-            try:
-                return stripe.checkout.Session.create(**kwargs, managed_payments={"enabled": True})
-            except stripe.InvalidRequestError as e:
-                if "managed payments" not in str(e).lower() and "ineligible" not in str(e).lower():
-                    raise
-        if TAX_MODE != "diy":
-            if stripe.tax.Settings.retrieve().status == "active":
-                return stripe.checkout.Session.create(**kwargs, automatic_tax={"enabled": True}, billing_address_collection="required")
-            logger.warning("Stripe Tax is not set up (head office address in Stripe Tax settings); no tax charged")
-        return stripe.checkout.Session.create(**kwargs)
+    create_session = create_checkout_session
 
     @router.post("/payments/checkout")
     async def checkout(req: CheckoutRequest, request: Request, user=Depends(current_user)):
@@ -109,9 +113,10 @@ def make_router(db, current_user, catalog: list, fulfil, pre_check) -> tuple[API
             meta = s.get("metadata") or {}
             if not (meta.get("user_id") and meta.get("lookup_key")):
                 return
-            tx = {"user_id": meta["user_id"], "lookup_key": meta["lookup_key"], "fulfilled": False}
+            tx = {"user_id": meta["user_id"], "lookup_key": meta["lookup_key"], "fulfilled": False, "session_id": s["id"],
+                  "stripe_payment_intent_id": s.get("payment_intent"), "amount_cents": s.get("amount_total") or 0, "currency": s.get("currency") or "usd"}
         if not tx.get("fulfilled"):
-            await fulfil(tx["user_id"], tx["lookup_key"])  # idempotent grant, retried until it succeeds
+            await fulfil(tx)  # idempotent grant, retried until it succeeds
             await db.payment_transactions.update_one({"session_id": s["id"]}, {"$set": {"fulfilled": True}})
 
     @router.get("/payments/status/{session_id}")
@@ -128,7 +133,7 @@ def make_router(db, current_user, catalog: list, fulfil, pre_check) -> tuple[API
                     record = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
             except stripe.StripeError:
                 pass
-        return {k: record[k] for k in ("session_id", "status", "payment_status", "lookup_key")}
+        return {k: record.get(k) for k in ("session_id", "status", "payment_status", "lookup_key", "amount_cents", "currency")}
 
     @router.post("/stripe/webhook")
     async def stripe_webhook(request: Request):

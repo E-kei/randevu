@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { EmotePicker } from "@/src/components/EmotePicker";
+import { EmoteText, hasEmotes } from "@/src/components/EmoteText";
 import { ActivityIndicator, FlatList, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -153,7 +155,7 @@ export default function PostDetail() {
                   <Text style={styles.cAuthor}>
                     @{item.author.username} <BadgeIcon id={item.author.badge} size={12} /> <Text style={styles.cTime}>· {ago(item.created_at)}</Text>
                   </Text>
-                  <TypewriterText id={item.id} text={item.body} style={styles.cBody} />
+                  {hasEmotes(item.emote_urls) ? <EmoteText text={item.body} urls={item.emote_urls} style={styles.cBody} /> : <TypewriterText id={item.id} text={item.body} style={styles.cBody} />}
                 </View>
                 {canDeleteComment(item) ? (
                   <Pressable testID={`comment-delete-${item.id}`} onPress={() => removeComment(item)} style={styles.cAction} hitSlop={6}>
@@ -172,6 +174,7 @@ export default function PostDetail() {
           />
         )}
         <View style={[styles.inputBar, { paddingBottom: Platform.OS === "web" ? spacing.md : insets.bottom + spacing.sm }]}>
+          <EmotePicker testID="comment-emote-button" onPick={(c) => setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}:${c}: `)} />
           <TextInput
             testID="comment-input"
             value={text}

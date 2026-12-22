@@ -1,4 +1,6 @@
 import React, { useRef, useState } from "react";
+import { EmotePicker } from "@/src/components/EmotePicker";
+import { EmoteText, hasEmotes } from "@/src/components/EmoteText";
 import { ActivityIndicator, FlatList, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
@@ -130,7 +132,7 @@ export default function SquadChatScreen() {
                   {!mine ? <Avatar name={item.author.username} color={item.author.avatar_color} photo={item.author.avatar_path} size={28} /> : null}
                   <View style={[styles.bubble, mine ? styles.mine : styles.theirs]}>
                     {!mine ? <Text style={styles.msgAuthor}>{item.author.username} <BadgeIcon id={item.author.badge} size={11} /></Text> : null}
-                    <Text style={[styles.msgText, mine && { color: colors.onBrandPrimary }]}>{item.body}</Text>
+                    <EmoteText text={item.body} urls={item.emote_urls} style={[styles.msgText, mine && { color: colors.onBrandPrimary }]} />
                     <Text style={[styles.msgTime, mine && { color: colors.onBrandPrimary }]}>{ago(item.created_at)}</Text>
                   </View>
                 </Animated.View>
@@ -140,6 +142,7 @@ export default function SquadChatScreen() {
         )}
         {data ? (
         <View style={[styles.inputBar, { paddingBottom: Platform.OS === "web" ? spacing.md : insets.bottom + spacing.sm }]}>
+<EmotePicker testID="squad-emote-button" onPick={(c) => setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}:${c}: `)} />
           <TextInput
             testID="squad-message-input"
             value={text}

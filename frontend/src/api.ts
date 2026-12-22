@@ -13,7 +13,7 @@ export type Lfg = { platform: string; rank: string; slots: number; mic: boolean;
 export type Category = "general" | "forum" | "highlight" | "esports" | "news" | "lfg" | "help";
 export type Activity = {
   id: string;
-  type: "like" | "comment" | "follow" | "join" | "message" | "badge" | "moderation";
+  type: "like" | "comment" | "follow" | "join" | "message" | "badge" | "moderation" | "creator";
   read: boolean;
   created_at: string;
   text: string;
@@ -22,13 +22,14 @@ export type Activity = {
   post_category: Category | null;
   actor: Author;
 };
-export type Message = { id: string; post_id: string; author_id: string; body: string; created_at: string; author: Author };
+export type Message = { id: string; post_id: string; author_id: string; body: string; created_at: string; author: Author; emote_urls?: Record<string, string> };
 export type SquadChat = { messages: Message[]; members: Author[]; leader_id: string; title: string; logo_path?: string | null };
-export type DmMessage = { id: string; thread_id: string; author_id: string; body: string; created_at: string };
+export type DmMessage = { id: string; thread_id: string; author_id: string; body: string; created_at: string; emote_urls?: Record<string, string> };
 export type DmThread = { id: string; other: Author; last_message: { body: string; author_id: string; created_at: string }; updated_at: string; unread: boolean };
 export type DmChat = { id: string; other: Author; messages: DmMessage[]; can_send: boolean };
 export type Post = {
   id: string;
+  emote_urls?: Record<string, string>;
   category: Category;
   title: string;
   body: string;
@@ -67,9 +68,10 @@ export type User = {
   badges: string[];
   featured_badge: string | null;
   next_username_change_at?: string | null;
+  creator_status?: "pending" | "approved" | "rejected" | null;
   has_password?: boolean;
 };
-export type Comment = { id: string; post_id: string; body: string; created_at: string; author: Author };
+export type Comment = { id: string; post_id: string; body: string; created_at: string; author: Author; emote_urls?: Record<string, string> };
 export type NewsItem = { id: string; title: string; summary: string; link: string; image: string | null; source: string; published_at: string };
 export type StoreBadge = { id: string; label: string; icon: string; color: string; price: number; lookup_key: string; owned: boolean };
 

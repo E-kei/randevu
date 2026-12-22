@@ -36,6 +36,7 @@ load_dotenv(ROOT_DIR / '.env')
 from email_service import send_email, code_email_html  # noqa: E402  (needs env loaded)
 import moderation  # noqa: E402
 import payments  # noqa: E402
+import emotes  # noqa: E402
 
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
@@ -190,6 +191,7 @@ class UserPublic(BaseModel):
     featured_badge: Optional[str] = None
     has_password: bool = True
     next_username_change_at: Optional[str] = None
+    creator_status: Optional[str] = None
 
 class UserUpdate(BaseModel):
     bio: Optional[str] = Field(default=None, max_length=200)
@@ -312,7 +314,7 @@ async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: 
         verified=u.get("verified", False), is_blocked=bool(viewer_blocked and u["id"] in viewer_blocked),
         avatar_path=u.get("avatar_path"), badges=[b for b in u.get("badges", []) if b in BADGE_IDS],
         featured_badge=u.get("featured_badge"), has_password=bool(u.get("password_hash")),
-        next_username_change_at=next_username_change(u),
+        next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"),
     ).model_dump()
 
 
@@ -428,6 +430,7 @@ async def google_session(data: GoogleSessionIn):
     if not email:
         raise HTTPException(401, "Google account has no email")
     u = await db.users.find_one({"email": email}, {"_id": 0})
+    created = not u
     if u:
         # same email = same Randevu account; Google has verified the address
         await db.users.update_one({"id": u["id"]}, {"$set": {"verified": True, "google_linked": True}})
@@ -437,7 +440,7 @@ async def google_session(data: GoogleSessionIn):
         u = await create_user(username, email, "", [], verified=True, welcome=True)
         await db.users.update_one({"id": u["id"]}, {"$set": {"password_hash": None, "google_linked": True}})
         u = await db.users.find_one({"id": u["id"]}, {"_id": 0})
-    return {"token": make_token(u["id"]), "user": await user_public(u), "is_new": not u.get("games")}
+    return {"token": make_token(u["id"]), "user": await user_public(u), "is_new": not u.get("games"), "created": created}
 
 
 @api.get("/auth/me")
@@ -641,10 +644,10 @@ async def serialize_posts(docs: List[dict], viewer_id: str) -> List[dict]:
             "video_url": d.get("video_url"), "lfg": lfg, "like_count": len(likes), "liked": viewer_id in likes,
             "comment_count": d.get("comment_count", 0), "created_at": d["created_at"],
             "help_type": d.get("help_type"), "solved": d.get("solved", False), "latest_comment": latest_comment,
-            "squad_logo_path": d.get("squad_logo_path"),
+            "squad_logo_path": d.get("squad_logo_path"), "emotes": d.get("emotes"),
             "author": author_card(a, d["author_id"]),
         })
-    return out
+    return await emote_attach(out)
 
 
 @api.get("/search")
@@ -747,6 +750,7 @@ async def create_post(data: PostIn, user=Depends(current_user)):
     }
     if data.category == "lfg" and not doc["lfg"]:
         doc["lfg"] = {**LfgIn().model_dump(), "joined": [user["id"]]}
+    doc["emotes"] = await emote_resolve(user, doc["title"], doc["body"])
     await db.posts.insert_one(doc)
     return (await serialize_posts([doc], user["id"]))[0]
 
@@ -791,7 +795,8 @@ async def edit_post(post_id: str, data: PostEditIn, user=Depends(current_user)):
     if URL_RE.search(f"{title} {body}") and not user.get("verified"):
         raise HTTPException(403, "Verify your account to post links and videos")
     await moderation.check_text(db, user, "post edit", title, body, game)
-    await db.posts.update_one({"id": post_id}, {"$set": {"title": title, "body": body, "game": game, "edited_at": now_iso()}})
+    await db.posts.update_one({"id": post_id}, {"$set": {"title": title, "body": body, "game": game, "edited_at": now_iso(),
+                                                          "emotes": await emote_resolve(user, title, body)}})
     d = await db.posts.find_one({"id": post_id}, {"_id": 0})
     return (await serialize_posts([d], user["id"]))[0]
 
@@ -876,7 +881,7 @@ async def list_messages(post_id: str, after: Optional[str] = None, user=Depends(
     by_id = {m["id"]: m for m in members}
     for m in docs:
         m["author"] = by_id.get(m["author_id"]) or {"id": m["author_id"], "username": "former member", "avatar_color": AVATAR_COLORS[0]}
-    return {"messages": docs, "members": members, "leader_id": d["author_id"], "title": d.get("title") or d.get("game"),
+    return {"messages": await emote_attach(docs), "members": members, "leader_id": d["author_id"], "title": d.get("title") or d.get("game"),
             "logo_path": d.get("squad_logo_path")}
 
 
@@ -898,12 +903,13 @@ async def set_squad_logo(post_id: str, data: LogoIn, user=Depends(current_user))
 async def send_message(post_id: str, data: MessageIn, user=Depends(current_user)):
     d = await squad_for_member(post_id, user["id"])
     await moderation.check_text(db, user, "squad chat", data.body)
-    m = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
+    m = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso(),
+         "emotes": await emote_resolve(user, data.body)}
     await db.messages.insert_one(m)
     m.pop("_id", None)
     for member in d["lfg"].get("joined", []):
         await notify(member, user["id"], "message", post_id, m["body"])
-    return {**m, "author": author_card(user)}
+    return (await emote_attach([{**m, "author": author_card(user)}]))[0]
 
 
 @api.get("/posts/{post_id}/comments")
@@ -914,7 +920,7 @@ async def list_comments(post_id: str, user=Depends(guest_or_user)):
     docs = await db.comments.find(q, {"_id": 0}).sort("created_at", 1).limit(200).to_list(200)
     ids = list({c["author_id"] for c in docs})
     authors = {a["id"]: a async for a in db.users.find({"id": {"$in": ids}}, CARD_FIELDS)}
-    return [{**c, "author": author_card(authors.get(c["author_id"]), c["author_id"])} for c in docs]
+    return await emote_attach([{**c, "author": author_card(authors.get(c["author_id"]), c["author_id"])} for c in docs])
 
 
 @api.post("/posts/{post_id}/comments")
@@ -922,12 +928,14 @@ async def add_comment(post_id: str, data: CommentIn, user=Depends(current_user))
     if not (p := await db.posts.find_one({"id": post_id}, {"author_id": 1})):
         raise HTTPException(404, "Post not found")
     await moderation.check_text(db, user, "comment", data.body)
-    c = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
+    c = {"id": str(uuid.uuid4()), "post_id": post_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso(),
+         "emotes": await emote_resolve(user, data.body)}
     await db.comments.insert_one(c)
     await notify(p["author_id"], user["id"], "comment", post_id, c["body"])
     c.pop("_id", None)
     await db.posts.update_one({"id": post_id}, {"$inc": {"comment_count": 1}})
-    return {**c, "author": author_card(user)}
+    c.pop("_id", None)
+    return (await emote_attach([{**c, "author": author_card(user)}]))[0]
 
 
 @api.delete("/comments/{comment_id}")
@@ -1512,7 +1520,7 @@ async def dm_messages(thread_id: str, user=Depends(current_user)):
     seen = max((m["created_at"] for m in docs if m["author_id"] != user["id"]), default=None)
     if seen:  # only messages actually returned count as read
         await db.dm_threads.update_one({"id": thread_id}, {"$max": {f"read_at.{user['id']}": seen}})
-    return {"id": thread_id, "other": author_card(other, other["id"]), "messages": docs,
+    return {"id": thread_id, "other": author_card(other, other["id"]), "messages": await emote_attach(docs),
             "can_send": not _dm_blocked(user, other) and other.get("username") != "former player"}
 
 
@@ -1522,13 +1530,14 @@ async def dm_send(thread_id: str, data: MessageIn, user=Depends(current_user)):
     if _dm_blocked(user, other) or other.get("username") == "former player":
         raise HTTPException(403, "You can't message this player")
     await moderation.check_text(db, user, "direct message", data.body)
-    m = {"id": str(uuid.uuid4()), "thread_id": thread_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso()}
+    m = {"id": str(uuid.uuid4()), "thread_id": thread_id, "author_id": user["id"], "body": data.body.strip(), "created_at": now_iso(),
+         "emotes": await emote_resolve(user, data.body)}
     await db.dm_messages.insert_one(m)
     m.pop("_id", None)
     await db.dm_threads.update_one({"id": thread_id}, {
         "$set": {"last_message": {"body": m["body"][:140], "author_id": user["id"], "created_at": m["created_at"]}},
         "$max": {"updated_at": m["created_at"], f"last_in.{other['id']}": m["created_at"]}})
-    return m
+    return (await emote_attach([m]))[0]
 
 
 # ---------------- Post permalinks (link previews) ----------------
@@ -1605,10 +1614,22 @@ BADGE_CATALOG = [
      "prices": [{"lookup_key": f"badge_{b['id']}", "amount": b["price"], "currency": "usd"}]}
     for b in STORE_BADGES
 ]
-payments_router, sync_payments_catalog = payments.make_router(db, current_user, BADGE_CATALOG, _grant_badge, _badge_pre_check)
+emotes_router, emote_resolve, emote_attach, _fulfil_emote_pack = emotes.make_router(
+    db, current_user, author_card, CARD_FIELDS, put_object, get_object, notify, require_admin, APP_NAME)
+
+
+async def _fulfil(tx: dict) -> None:
+    if tx["lookup_key"].startswith("emote_pack:"):
+        await _fulfil_emote_pack(tx)
+    else:
+        await _grant_badge(tx["user_id"], tx["lookup_key"])
+
+
+payments_router, sync_payments_catalog = payments.make_router(db, current_user, BADGE_CATALOG, _fulfil, _badge_pre_check)
 
 app.include_router(api)
 app.include_router(payments_router)
+app.include_router(emotes_router)
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -1627,6 +1648,15 @@ async def startup():
         await db.dm_threads.create_index("key", unique=True)
         await db.dm_threads.create_index([("members", 1), ("updated_at", -1)])
         await db.dm_messages.create_index([("thread_id", 1), ("created_at", -1)])
+        await db.dm_threads.create_index("id")
+        await db.emotes.create_index("shortcode", unique=True, partialFilterExpression={"status": "active"})
+        await db.emotes.create_index("id", unique=True)
+        await db.emotes.create_index([("pack_id", 1), ("status", 1)])
+        await db.emote_packs.create_index("id", unique=True)
+        await db.emote_packs.create_index([("status", 1), ("sales_count", -1)])
+        await db.emote_purchases.create_index([("user_id", 1), ("pack_id", 1)], unique=True)
+        await db.creator_earnings.create_index("session_id", unique=True)
+        await db.creator_earnings.create_index([("creator_id", 1), ("status", 1)])
     except Exception as e:
         logger.error("login_attempts index failed: %s", e)
     try:

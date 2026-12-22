@@ -21,6 +21,7 @@ const META: Record<Activity["type"], { icon: string; verb: string }> = {
   message: { icon: "chatbubbles", verb: "messaged in" },
   badge: { icon: "ribbon", verb: "awarded you a badge" },
   moderation: { icon: "warning", verb: "· content blocked" },
+  creator: { icon: "color-palette", verb: "· creator update" },
 };
 
 export default function ActivityScreen() {
@@ -77,7 +78,7 @@ export default function ActivityScreen() {
                     <Text style={styles.actor}>@{item.actor.username}</Text> {m.verb}
                     {item.post_title && item.type !== "like" && item.type !== "follow" && item.type !== "join" ? <Text style={styles.post}> {item.post_title}</Text> : null}
                   </Text>
-                  {item.type === "badge" || item.type === "moderation" ? (
+                  {item.type === "badge" || item.type === "moderation" || item.type === "creator" ? (
                     <Text style={[styles.snippet, { color: item.type === "moderation" ? colors.error : colors.brandPrimary }]} numberOfLines={2} testID={`activity-text-${item.id}`}>
                       {item.type === "moderation" && item.actor.id !== user?.id ? `@${item.actor.username} ${item.text}` : item.text}
                     </Text>

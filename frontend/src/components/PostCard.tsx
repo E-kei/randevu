@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { EmoteText, hasEmotes } from "@/src/components/EmoteText";
 import { Platform, Pressable, Share, Text, View } from "react-native";
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSequence, withSpring } from "react-native-reanimated";
 import { useRouter } from "expo-router";
@@ -257,10 +258,12 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
         </View>
         {post.title ? (
           <Text style={[styles.title, full && { fontSize: sz(26), lineHeight: sz(30) }]} testID={`post-title-${post.id}`}>
-            {post.title}
+            {hasEmotes(post.emote_urls) ? <EmoteText text={post.title} urls={post.emote_urls} size={full ? 30 : 24} /> : post.title}
           </Text>
         ) : null}
-        {post.body ? (
+        {post.body && hasEmotes(post.emote_urls) ? (
+          <EmoteText text={post.body} urls={post.emote_urls} style={styles.body} numberOfLines={full ? undefined : 5} testID={`post-body-${post.id}`} />
+        ) : post.body ? (
           <TypewriterText
             id={`${post.id}${full ? "-full" : ""}`}
             text={post.body}
