@@ -76,7 +76,10 @@ export type User = {
 };
 export type Comment = { id: string; post_id: string; body: string; created_at: string; author: Author; emote_urls?: Record<string, string>; like_count?: number; liked?: boolean };
 export type NewsItem = { id: string; title: string; summary: string; link: string; image: string | null; source: string; published_at: string; topic?: string };
-export type StoreBadge = { id: string; label: string; icon: string; color: string; price: number; lookup_key: string; owned: boolean };
+export type StoreBadge = {
+  id: string; label: string; icon: string; color: string; price: number; lookup_key: string; owned: boolean; permanent?: boolean; interval?: "month";
+  subscription?: { status: string; renews_at: string | null; cancel_at_period_end: boolean } | null;
+};
 
 let onAuthRequired: (() => void) | null = null;
 export const setAuthRequiredHandler = (fn: (() => void) | null) => {
@@ -107,6 +110,23 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     throw err;
   }
   return data as T;
+}
+
+// Web: fetch a file with the session and save it to the device.
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const res = await fetch(`${BACKEND_URL}/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) {
+    const d = (await res.json().catch(() => ({})))?.detail;
+    throw new Error(typeof d === "string" ? d : "Download failed");
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = res.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 export const mediaUrl = (path: string) => `${BACKEND_URL}/api/files/${path}?token=${token ?? ""}`;

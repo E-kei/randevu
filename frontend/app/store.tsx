@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,11 +11,25 @@ import { useToast } from "@/src/toast";
 import { Button, StackHeader } from "@/src/components/ui";
 
 const price = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
 
 function BadgeCard({ b }: { b: StoreBadge }) {
   const styles = useStyles();
   const toast = useToast();
+  const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const sub = b.subscription;
+  const toggleCancel = async () => {
+    setBusy(true);
+    try {
+      await api(`/store/badges/${b.id}/cancel`, { method: "POST", body: { resume: !!sub?.cancel_at_period_end } });
+      toast(sub?.cancel_at_period_end ? "Subscription resumed" : `Cancelled. Your badge stays until ${day(sub?.renews_at)}.`, { type: "success" });
+      await qc.invalidateQueries({ queryKey: ["store-badges"] });
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+    }
+    setBusy(false);
+  };
   const buy = async () => {
     setBusy(true);
     try {
@@ -33,13 +48,20 @@ function BadgeCard({ b }: { b: StoreBadge }) {
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={[styles.name, { color: b.color }]}>{b.label.toUpperCase()}</Text>
         <Text style={styles.sub}>Exclusive badge shown beside your name on posts, comments and squads.</Text>
-        <Text style={styles.price} testID={`store-price-${b.id}`}>{price(b.price)}</Text>
+        <Text style={styles.price} testID={`store-price-${b.id}`}>{price(b.price)}<Text style={styles.sub}> / month</Text></Text>
+        {sub ? (
+          <Text style={styles.sub} testID={`store-sub-status-${b.id}`}>
+            {sub.cancel_at_period_end ? `Cancelled · badge and ad-free end ${day(sub.renews_at)}` : sub.status === "past_due" ? "Payment failed · update your card to keep it" : `Active · renews ${day(sub.renews_at)}`}
+          </Text>
+        ) : b.permanent ? <Text style={styles.sub} testID={`store-permanent-${b.id}`}>Bought before subscriptions · yours forever</Text> : null}
       </View>
       <View style={{ width: 120 }}>
-        {b.owned ? (
+        {sub ? (
+          <Button testID={`store-cancel-${b.id}`} small variant={sub.cancel_at_period_end ? "secondary" : "ghost"} label={sub.cancel_at_period_end ? "Resume" : "Cancel"} loading={busy} onPress={toggleCancel} />
+        ) : b.owned ? (
           <Button testID={`store-owned-${b.id}`} small variant="ghost" icon="checkmark-circle" label="Owned" disabled onPress={() => {}} />
         ) : (
-          <Button testID={`store-buy-${b.id}`} small label="Buy" loading={busy} onPress={buy} />
+          <Button testID={`store-buy-${b.id}`} small label="Subscribe" loading={busy} onPress={buy} />
         )}
       </View>
     </View>
@@ -56,7 +78,7 @@ export default function Store() {
       <StackHeader title="Pro Badge Store" />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: insets.bottom + spacing.xl }}>
         <Text style={styles.kicker}>FLEX ON THE LOBBY</Text>
-        <Text style={styles.lead}>One-time purchase. Owned badges appear in Edit profile, where you pick the one to show beside your name.</Text>
+        <Text style={styles.lead}>Monthly subscription, cancel anytime. Subscribers browse ad-free. Your badge shows beside your name while you subscribe; pick it in Edit profile.</Text>
         {q.isLoading ? <ActivityIndicator color={colors.brandPrimary} /> : null}
         {q.isError ? <Text style={styles.sub} testID="store-error">Couldn't load the store. Pull to refresh.</Text> : null}
         {(q.data ?? []).map((b) => <BadgeCard key={b.id} b={b} />)}

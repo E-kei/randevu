@@ -47,7 +47,7 @@ function Editor({ badge, onSaved, onCancel }: { badge: AdminBadge | null; onSave
       </View>
       <View style={styles.row}><Switch testID="badge-for-sale-switch" value={f.for_sale} onValueChange={(v) => setF({ ...f, for_sale: v })} /><Text style={styles.text}>Sell in the Badge Store</Text></View>
       {f.for_sale ? (
-        <View style={styles.row}><Text style={styles.text}>Price $</Text><TextInput testID="badge-price-input" value={f.price} onChangeText={(v) => setF({ ...f, price: v })} keyboardType="decimal-pad" style={[styles.input, { width: 110 }]} /></View>
+        <View style={styles.row}><Text style={styles.text}>Monthly price $</Text><TextInput testID="badge-price-input" value={f.price} onChangeText={(v) => setF({ ...f, price: v })} keyboardType="decimal-pad" style={[styles.input, { width: 110 }]} /></View>
       ) : null}
       <View style={styles.row}><Switch testID="badge-hidden-switch" value={f.hidden} onValueChange={(v) => setF({ ...f, hidden: v })} /><Text style={styles.text}>Hidden (not shown anywhere, can't be bought)</Text></View>
       <View style={styles.row}>
@@ -72,7 +72,7 @@ export default function AdminBadges() {
     <View style={styles.root}>
       <StackHeader title="Manage badges" />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl }}>
-        <Text style={styles.text}>Edit names, icons and colours, choose which badges are sold in the Badge Store, and set their prices. Price changes apply to new purchases right away.</Text>
+        <Text style={styles.text}>Edit names, icons and colours, choose which badges are sold in the Badge Store, and set their monthly prices. Price changes apply to new subscribers right away; current subscribers keep their price.</Text>
         {q.isError ? <Text style={styles.text} testID="admin-badges-error">{(q.error as Error).message}</Text> : null}
         {editing === "new" ? <Editor badge={null} onSaved={saved} onCancel={() => setEditing(null)} /> : (
           <Button testID="badge-new-button" small icon="add" label="New badge" onPress={() => setEditing("new")} />
@@ -85,7 +85,7 @@ export default function AdminBadges() {
             <View style={[styles.preview, { borderColor: b.color, backgroundColor: `${b.color}22` }]}><Ionicons name={b.icon as any} size={22} color={b.color} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{b.label}</Text>
-              <Text style={styles.meta}>{b.hidden ? "Hidden" : b.for_sale ? `For sale · $${(b.price_cents / 100).toFixed(2)}` : "Awarded by admins"}</Text>
+              <Text style={styles.meta}>{b.hidden ? "Hidden" : b.for_sale ? `For sale · $${(b.price_cents / 100).toFixed(2)}/month` : "Awarded by admins"}</Text>
             </View>
             <Ionicons name="create-outline" size={18} color={colors.muted} />
           </Pressable>

@@ -47,7 +47,7 @@ def create_checkout_session(kwargs: dict, managed: bool = True):
     return stripe.checkout.Session.create(**kwargs)
 
 
-def make_router(db, current_user, catalog: list, fulfil, pre_check) -> tuple[APIRouter, callable]:
+def make_router(db, current_user, catalog: list, fulfil, pre_check, on_subscription=None) -> tuple[APIRouter, callable]:
     router = APIRouter(prefix="/api")
     catalog_ids = {e["emergent_product_id"] for e in catalog}
 
@@ -107,6 +107,7 @@ def make_router(db, current_user, catalog: list, fulfil, pre_check) -> tuple[API
         await db.payment_transactions.update_one(
             {"session_id": s["id"], "payment_status": {"$in": OPEN}},
             {"$set": {"status": "completed", "payment_status": "paid", "stripe_customer_id": s.get("customer"),
+                      "stripe_subscription_id": s.get("subscription"), "subscription_status": "active" if s.get("subscription") else None,
                       "stripe_payment_intent_id": s.get("payment_intent"), "updated_at": now()}})
         tx = await db.payment_transactions.find_one({"session_id": s["id"], "payment_status": "paid"}, {"_id": 0})
         if not tx:
@@ -114,7 +115,7 @@ def make_router(db, current_user, catalog: list, fulfil, pre_check) -> tuple[API
             if not (meta.get("user_id") and meta.get("lookup_key")):
                 return
             tx = {"user_id": meta["user_id"], "lookup_key": meta["lookup_key"], "fulfilled": False, "session_id": s["id"],
-                  "stripe_payment_intent_id": s.get("payment_intent"), "amount_cents": s.get("amount_total") or 0, "currency": s.get("currency") or "usd"}
+                  "stripe_payment_intent_id": s.get("payment_intent"), "stripe_subscription_id": s.get("subscription"), "amount_cents": s.get("amount_total") or 0, "currency": s.get("currency") or "usd"}
         if not tx.get("fulfilled"):
             await fulfil(tx)  # idempotent grant, retried until it succeeds
             await db.payment_transactions.update_one({"session_id": s["id"]}, {"$set": {"fulfilled": True}})
@@ -156,6 +157,11 @@ def make_router(db, current_user, catalog: list, fulfil, pre_check) -> tuple[API
             await db.payment_transactions.update_one(
                 {"session_id": obj["id"], "payment_status": {"$ne": "paid"}},
                 {"$set": {"status": state, "payment_status": state, "updated_at": now()}})
+        elif t in ("customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"):
+            await db.payment_transactions.update_many(
+                {"stripe_subscription_id": obj["id"]}, {"$set": {"subscription_status": obj["status"], "updated_at": now()}})
+            if on_subscription:
+                await on_subscription(obj)
         elif t == "charge.refunded":
             state = "refunded" if obj.get("refunded") else "partially_refunded"
             await db.payment_transactions.update_one(

@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@/src/components/Icon";
 
-import { api } from "@/src/api";
+import { api, downloadFile } from "@/src/api";
 import { EmotePack, emoteSrc, packPrice } from "@/src/emotes";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
@@ -18,6 +18,16 @@ export default function PackDetail() {
   const qc = useQueryClient();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [busy, setBusy] = useState(false);
+  const [dl, setDl] = useState<string | null>(null);
+  const download = async (key: string, path: string, filename: string) => {
+    setDl(key);
+    try {
+      await downloadFile(path, filename);
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+    }
+    setDl(null);
+  };
   const q = useQuery({ queryKey: ["emote-pack", id], queryFn: () => api<EmotePack>(`/emotes/packs/${id}`) });
   const p = q.data;
 
@@ -63,7 +73,10 @@ export default function PackDetail() {
         </View>
         {p.description ? <Text style={styles.text}>{p.description}</Text> : null}
         {p.owned ? (
-          <View style={styles.owned} testID="pack-owned"><Ionicons name="checkmark-circle" size={18} color={colors.brandPrimary} /><Text style={styles.ownedText}>You own this pack. Use the smiley button in any text box.</Text></View>
+          <View style={styles.owned} testID="pack-owned"><Ionicons name="checkmark-circle" size={18} color={colors.brandPrimary} /><Text style={styles.ownedText}>You own this pack. Use the smiley button in any text box, or download the files to use anywhere.</Text></View>
+        ) : null}
+        {p.owned ? (
+          <Button testID="pack-download-zip" icon="download-outline" variant="secondary" label="Download whole pack (.zip)" loading={dl === "zip"} onPress={() => download("zip", `/emotes/packs/${p.id}/download`, `${p.name.replace(/[^A-Za-z0-9]+/g, "-")}.zip`)} />
         ) : p.on_sale ? (
           <Button testID="pack-buy-button" label={p.pricing_type === "free" || p.price_cents === 0 ? "Get it free" : `Unlock for ${packPrice(p)}`} loading={busy} onPress={buy} />
         ) : (
@@ -76,6 +89,12 @@ export default function PackDetail() {
               {e.url ? <Image source={{ uri: emoteSrc(e.url) }} style={[{ width: 56, height: 56 }, e.locked && { opacity: 0.4 }]} resizeMode="contain" /> : <Ionicons name="lock-closed" size={26} color={colors.muted} />}
               <Text style={styles.code} numberOfLines={1}>:{e.shortcode}:</Text>
               {e.animated ? <Text style={styles.gif}>GIF</Text> : null}
+              {p.owned ? (
+                <Pressable testID={`pack-emote-download-${e.shortcode}`} accessibilityLabel={`Download ${e.shortcode}`} hitSlop={6} style={styles.dl} disabled={!!dl}
+                  onPress={() => download(e.id, `/emotes/${e.id}/download`, `${e.shortcode}${e.animated ? ".gif" : ".png"}`)}>
+                  {dl === e.id ? <ActivityIndicator size="small" color={colors.brandPrimary} /> : <Ionicons name="download-outline" size={16} color={colors.brandPrimary} />}
+                </Pressable>
+              ) : null}
             </View>
           ))}
         </View>
@@ -100,5 +119,6 @@ const useStyles = makeStyles((c) => ({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   tile: { width: 96, height: 104, borderRadius: radius.md, backgroundColor: c.surfaceSecondary, alignItems: "center", justifyContent: "center", gap: 4 },
   code: { fontFamily: fonts.body, fontSize: 11, color: c.muted, maxWidth: 88 },
+  dl: { position: "absolute", top: 4, left: 6 },
   gif: { position: "absolute", top: 4, right: 6, fontFamily: fonts.display, fontSize: 10, color: c.brandPrimary },
 }));

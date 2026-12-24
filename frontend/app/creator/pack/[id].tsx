@@ -64,6 +64,7 @@ export default function PackEditor() {
         <View style={styles.chips}>{EMOTE_CATEGORIES.map((c) => <Chip key={c} testID={`editor-cat-${c}`} label={c} selected={form.category === c} onPress={() => setForm({ ...form, category: c })} />)}</View>
         <Text style={styles.label}>PRICE (USD, 0 = FREE)</Text>
         <TextInput testID="editor-price" value={form.price} onChangeText={(v) => setForm({ ...form, price: v })} keyboardType="decimal-pad" style={styles.input} />
+        <Text style={styles.meta}>Change the price anytime and tap Save. New buyers pay the new price right away; people who already own the pack keep it.</Text>
         <Text style={styles.label}>LIMITED UNTIL (OPTIONAL, YYYY-MM-DD)</Text>
         <TextInput testID="editor-until" value={form.until} onChangeText={(v) => setForm({ ...form, until: v })} placeholder="2027-01-31" placeholderTextColor={colors.muted} style={styles.input} />
         <View style={styles.chips}>

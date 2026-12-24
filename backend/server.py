@@ -16,6 +16,7 @@ from typing import List, Optional, Literal
 
 import bcrypt
 import httpx
+import stripe
 import jwt
 import requests
 from dotenv import load_dotenv
@@ -321,7 +322,7 @@ async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: 
         verified=u.get("verified", False), is_blocked=bool(viewer_blocked and u["id"] in viewer_blocked),
         avatar_path=u.get("avatar_path"), banner_path=u.get("banner_path"), badges=[b for b in u.get("badges", []) if b in BADGE_IDS],
         featured_badge=u.get("featured_badge"), has_password=bool(u.get("password_hash")),
-        next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"), news_topics=u.get("news_topics", []), ad_free=bool(u.get("ad_free")) or any(f"badge_{b}" in STORE_BY_KEY for b in u.get("badges", [])),
+        next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"), news_topics=u.get("news_topics", []), ad_free=bool(u.get("ad_free")) or bool(u.get("sub_badges")),
     ).model_dump()
 
 
@@ -555,6 +556,12 @@ async def seed_badge_defs() -> None:
             "hidden": False, "sort": i, "created_at": now_iso()}}, upsert=True)
     await db.badge_defs.update_one({"id": "og", "label": "OG Member"}, {"$set": {"label": "Sosen"}})
     await reload_badges()
+    # One-time: players who bought badges outright before subscriptions keep them, and ad-free, forever.
+    if not await db.app_meta.find_one({"id": "badge_subs_migration"}):
+        paid = await db.payment_transactions.distinct("user_id", {"lookup_key": {"$regex": "^badge_"}, "payment_status": "paid"})
+        sold = [b["id"] for b in STORE_BADGES]
+        await db.users.update_many({"$or": [{"id": {"$in": paid}}, {"badges": {"$in": sold}}]}, {"$set": {"ad_free": True}})
+        await db.app_meta.insert_one({"id": "badge_subs_migration", "at": now_iso()})
 
 
 @api.get("/admin/badges")
@@ -1721,10 +1728,77 @@ async def post_permalink(post_id: str, request: Request):
 
 
 # ---------------- Pro Badge Store ----------------
+SUB_LIVE = ("active", "trialing", "past_due")
+SUB_DEAD = ("canceled", "unpaid", "incomplete_expired")
+
+
+def _period_end(sub: dict) -> Optional[str]:
+    end = sub.get("current_period_end") or next((i.get("current_period_end") for i in (sub.get("items") or {}).get("data", []) if i.get("current_period_end")), None)
+    return datetime.fromtimestamp(end, timezone.utc).isoformat() if end else None
+
+
+async def apply_badge_subscription(sub: dict) -> None:
+    """Keeps a monthly badge in sync with its Stripe subscription: shown while paid, removed once it ends."""
+    rec = await db.badge_subscriptions.find_one({"sub_id": sub["id"]}, {"_id": 0}) or {}
+    meta = sub.get("metadata") or {}
+    user_id, badge_id = meta.get("user_id") or rec.get("user_id"), meta.get("badge_id") or rec.get("badge_id")
+    if not user_id or not badge_id:
+        return
+    status = sub.get("status")
+    await db.badge_subscriptions.update_one({"sub_id": sub["id"]}, {
+        "$set": {"user_id": user_id, "badge_id": badge_id, "status": status, "renews_at": _period_end(sub),
+                 "cancel_at_period_end": bool(sub.get("cancel_at_period_end")), "updated_at": now_iso()},
+        "$setOnInsert": {"created_at": now_iso()}}, upsert=True)
+    if status in SUB_LIVE:
+        await db.users.update_one({"id": user_id}, {"$addToSet": {"badges": badge_id, "sub_badges": badge_id}})
+        await db.users.update_one({"id": user_id, "featured_badge": {"$in": [None, ""]}}, {"$set": {"featured_badge": badge_id}})
+    elif status in SUB_DEAD:
+        if await db.badge_subscriptions.find_one({"user_id": user_id, "badge_id": badge_id, "status": {"$in": list(SUB_LIVE)}, "sub_id": {"$ne": sub["id"]}}):
+            return
+        if await db.users.find_one({"id": user_id, "sub_badges": badge_id}):
+            await db.users.update_one({"id": user_id}, {"$pull": {"badges": badge_id, "sub_badges": badge_id}})
+            await db.users.update_one({"id": user_id, "featured_badge": badge_id}, {"$set": {"featured_badge": None}})
+
+
+async def _refresh_badge_subs(user: dict) -> None:
+    """Safety net for missed webhooks: re-check subscriptions whose paid month is over."""
+    due = await db.badge_subscriptions.find({"user_id": user["id"], "status": {"$in": list(SUB_LIVE)}, "renews_at": {"$lt": now_iso()}}, {"_id": 0}).to_list(20)
+    for r in due:
+        try:
+            payments.stripe_ready()
+            sub = await run_in_threadpool(stripe.Subscription.retrieve, r["sub_id"])
+            await apply_badge_subscription(sub.to_dict())
+        except Exception as e:  # noqa: BLE001
+            logger.warning("badge sub refresh failed %s: %s", r["sub_id"], e)
+
+
 @api.get("/store/badges")
 async def store_badges(user=Depends(optional_user)):
-    owned = set(user.get("badges", []))
-    return [{**b, "lookup_key": f"badge_{b['id']}", "owned": b["id"] in owned} for b in STORE_BADGES]
+    await _refresh_badge_subs(user)
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0, "badges": 1, "sub_badges": 1}) or {}
+    owned, subbed = set(u.get("badges", [])), set(u.get("sub_badges", []))
+    subs = {r["badge_id"]: r async for r in db.badge_subscriptions.find({"user_id": user["id"], "status": {"$in": list(SUB_LIVE)}}, {"_id": 0}).sort("created_at", 1)}
+    out = []
+    for b in STORE_BADGES:
+        s = subs.get(b["id"])
+        out.append({**b, "lookup_key": f"badge_{b['id']}", "owned": b["id"] in owned, "permanent": b["id"] in owned and b["id"] not in subbed,
+                    "interval": "month", "subscription": {k: s.get(k) for k in ("status", "renews_at", "cancel_at_period_end")} if s else None})
+    return out
+
+
+class BadgeSubCancelIn(BaseModel):
+    resume: bool = False
+
+
+@api.post("/store/badges/{badge_id}/cancel")
+async def badge_cancel(badge_id: str, data: BadgeSubCancelIn, user=Depends(current_user)):
+    r = await db.badge_subscriptions.find_one({"user_id": user["id"], "badge_id": badge_id, "status": {"$in": list(SUB_LIVE)}}, {"_id": 0})
+    if not r:
+        raise HTTPException(404, "You don't have a subscription for this badge")
+    payments.stripe_ready()
+    sub = await run_in_threadpool(lambda: stripe.Subscription.modify(r["sub_id"], cancel_at_period_end=not data.resume))
+    await apply_badge_subscription(sub.to_dict())
+    return {"cancel_at_period_end": not data.resume, "renews_at": _period_end(sub.to_dict())}
 
 
 @api.post("/store/badges/{badge_id}/checkout")
@@ -1735,22 +1809,26 @@ async def badge_checkout(badge_id: str, data: payments.CheckoutRequest, request:
     lookup_key = f"badge_{badge_id}"
     await _badge_pre_check(user, lookup_key)
     b = STORE_BY_KEY[lookup_key]
-    # Reuse an open checkout for the same badge so a double click or second tab can't charge twice.
+    # Reuse an open checkout for the same badge and price so a double click or second tab can't charge twice.
     open_tx = await db.payment_transactions.find_one(
         {"user_id": user["id"], "lookup_key": lookup_key, "payment_status": {"$in": ["pending", "paid"]}, "checkout_url": {"$exists": True},
+         "mode": "subscription", "amount_cents": b["price"],
          "created_at": {"$gt": datetime.now(timezone.utc) - timedelta(hours=23)}}, {"_id": 0}, sort=[("created_at", -1)])
     if open_tx:
-        if open_tx["payment_status"] == "paid":
+        if open_tx["payment_status"] == "paid" and open_tx.get("subscription_status") in SUB_LIVE + (None,):
             raise HTTPException(400, "Your payment for this badge is being processed")
+    if open_tx and open_tx["payment_status"] != "paid":
         return {"checkout_url": open_tx["checkout_url"], "session_id": open_tx["session_id"]}
     payments.stripe_ready()
     session = await run_in_threadpool(payments.create_checkout_session, dict(
         line_items=[{"price_data": {"currency": "usd", "unit_amount": b["price"],
-                                    "product_data": {"name": f"{b['label']} badge", "tax_code": "txcd_10000000"}}, "quantity": 1}],
-        mode="payment", success_url=f"{data.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}",
-        cancel_url=f"{data.origin_url}/payment/cancel", metadata={"user_id": user["id"], "lookup_key": lookup_key}))
+                                    "recurring": {"interval": "month"},
+                                    "product_data": {"name": f"{b['label']} badge (monthly)", "tax_code": "txcd_10000000"}}, "quantity": 1}],
+        mode="subscription", success_url=f"{data.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}",
+        cancel_url=f"{data.origin_url}/payment/cancel", metadata={"user_id": user["id"], "lookup_key": lookup_key},
+        subscription_data={"metadata": {"user_id": user["id"], "badge_id": b["id"]}}))
     await db.payment_transactions.insert_one({
-        "session_id": session.id, "user_id": user["id"], "lookup_key": lookup_key, "amount_cents": b["price"], "currency": "usd", "checkout_url": session.url,
+        "session_id": session.id, "user_id": user["id"], "lookup_key": lookup_key, "amount_cents": b["price"], "currency": "usd", "checkout_url": session.url, "mode": "subscription",
         "status": "initiated", "payment_status": "pending", "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)})
     return {"checkout_url": session.url, "session_id": session.id}
 
@@ -1760,14 +1838,22 @@ async def _badge_pre_check(user: dict, lookup_key: str) -> None:
     if not b:
         raise HTTPException(400, "Unknown badge")
     if b["id"] in user.get("badges", []):
-        raise HTTPException(400, "You already own this badge")
+        raise HTTPException(400, "You already have this badge")
+    if await db.badge_subscriptions.find_one({"user_id": user["id"], "badge_id": b["id"], "status": {"$in": list(SUB_LIVE)}}):
+        raise HTTPException(400, "You're already subscribed to this badge")
 
 
-async def _grant_badge(user_id: str, lookup_key: str) -> None:
+async def _grant_badge(user_id: str, lookup_key: str, tx: Optional[dict] = None) -> None:
     # Paid = delivered, even if an admin unlisted or hid the badge after checkout started.
     bid = lookup_key[len("badge_"):] if lookup_key.startswith("badge_") else ""
     if not await db.badge_defs.find_one({"id": bid}, {"_id": 1}):
         logger.error("paid for unknown badge %s", lookup_key)
+        return
+    if tx and tx.get("stripe_subscription_id"):
+        payments.stripe_ready()
+        sub = (await run_in_threadpool(stripe.Subscription.retrieve, tx["stripe_subscription_id"])).to_dict()
+        sub["metadata"] = {"user_id": user_id, "badge_id": bid, **(sub.get("metadata") or {})}
+        await apply_badge_subscription(sub)
         return
     await db.users.update_one({"id": user_id}, {"$addToSet": {"badges": bid}, "$set": {"ad_free": True}})
     await db.users.update_one({"id": user_id, "featured_badge": {"$in": [None, ""]}}, {"$set": {"featured_badge": bid}})
@@ -1786,10 +1872,14 @@ async def _fulfil(tx: dict) -> None:
     if tx["lookup_key"].startswith("emote_pack:"):
         await _fulfil_emote_pack(tx)
     else:
-        await _grant_badge(tx["user_id"], tx["lookup_key"])
+        await _grant_badge(tx["user_id"], tx["lookup_key"], tx)
 
 
-payments_router, sync_payments_catalog = payments.make_router(db, current_user, BADGE_CATALOG, _fulfil, _badge_pre_check)
+async def _no_generic_checkout(user: dict, lookup_key: str) -> None:
+    raise HTTPException(400, "Use the Badge Store or emote pack page to check out")
+
+
+payments_router, sync_payments_catalog = payments.make_router(db, current_user, [], _fulfil, _no_generic_checkout, apply_badge_subscription)
 
 app.include_router(api)
 app.include_router(payments_router)
@@ -1819,6 +1909,8 @@ async def startup():
         await db.comment_likes.create_index([("comment_id", 1), ("user_id", 1)], unique=True)
         await db.badge_defs.create_index("id", unique=True)
         await db.payment_transactions.create_index("session_id")
+        await db.badge_subscriptions.create_index("sub_id", unique=True)
+        await db.badge_subscriptions.create_index([("user_id", 1), ("badge_id", 1)])
         await db.payment_transactions.create_index([("user_id", 1), ("lookup_key", 1), ("created_at", -1)])
         await db.emotes.create_index([("pack_id", 1), ("status", 1)])
         await db.emote_packs.create_index("id", unique=True)

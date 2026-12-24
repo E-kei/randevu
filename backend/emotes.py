@@ -5,6 +5,7 @@ import io
 import logging
 import os
 import re
+import zipfile
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -206,6 +207,40 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
         card["emotes"] = [emote_out(e, bool(owned), cover=e["id"] == p.get("cover_emote_id")) for e in emotes]
         return card
 
+    # ---------- downloads (owners can use the files anywhere) ----------
+    def file_name(e: dict) -> str:
+        ext = {"image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/jpeg": ".jpg"}.get(e.get("content_type", ""), ".png")
+        return f"{e['shortcode']}{ext}"
+
+    async def require_owner(pack_id: str, user: dict) -> dict:
+        p = await db.emote_packs.find_one({"id": pack_id}, {"_id": 0})
+        if not p or not (pack_id in await owned_pack_ids(user) or can_use_all(user)):
+            raise HTTPException(403, "Get this pack to download its emotes")
+        return p
+
+    @router.get("/emotes/packs/{pack_id}/download")
+    async def download_pack(pack_id: str, user=Depends(current_user)):
+        p = await require_owner(pack_id, user)
+        emotes = await db.emotes.find({"pack_id": pack_id, "status": "active"}, {"_id": 0}).sort("created_at", 1).to_list(200)
+        if not emotes:
+            raise HTTPException(404, "This pack has no emotes yet")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+            for e in emotes:
+                data, _ = await run_in_threadpool(get_object, e["storage_path"])
+                z.writestr(file_name(e), data)
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", p["name"]).strip("-")[:40] or "emotes"
+        return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{slug}.zip"', "Cache-Control": "no-store"})
+
+    @router.get("/emotes/{emote_id}/download")
+    async def download_emote(emote_id: str, user=Depends(current_user)):
+        e = await db.emotes.find_one({"id": emote_id, "status": "active"}, {"_id": 0})
+        if not e:
+            raise HTTPException(404, "Emote not found")
+        await require_owner(e["pack_id"], user)
+        data, ctype = await run_in_threadpool(get_object, e["storage_path"])
+        return Response(data, media_type=e.get("content_type") or ctype, headers={"Content-Disposition": f'attachment; filename="{file_name(e)}"', "Cache-Control": "no-store"})
+
     @router.post("/emotes/packs/{pack_id}/claim")
     async def claim_free(pack_id: str, user=Depends(current_user)):
         p = await db.emote_packs.find_one({"id": pack_id}, {"_id": 0})
@@ -229,7 +264,7 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
         lookup_key = f"emote_pack:{pack_id}"
         open_tx = await db.payment_transactions.find_one(
             {"user_id": user["id"], "lookup_key": lookup_key, "payment_status": {"$in": ["pending", "paid"]}, "checkout_url": {"$exists": True},
-             "created_at": {"$gt": datetime.now(timezone.utc) - timedelta(minutes=30)}}, {"_id": 0}, sort=[("created_at", -1)])
+             "amount_cents": p["price_cents"], "created_at": {"$gt": datetime.now(timezone.utc) - timedelta(minutes=30)}}, {"_id": 0}, sort=[("created_at", -1)])
         if open_tx:
             if open_tx["payment_status"] == "paid":
                 raise HTTPException(400, "Your payment for this pack is being processed")
