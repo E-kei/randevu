@@ -9,6 +9,8 @@ import { fonts, makeStyles, radius, spacing } from "@/src/theme";
 
 const CLIENT = process.env.EXPO_PUBLIC_ADSENSE_CLIENT;
 const SLOTS = { feed: process.env.EXPO_PUBLIC_ADSENSE_SLOT_FEED, clips: process.env.EXPO_PUBLIC_ADSENSE_SLOT_CLIPS };
+// In-feed ("fluid") units carry a layout key from AdSense; other units stay responsive.
+const LAYOUT_KEYS: Record<string, string | undefined> = { feed: process.env.EXPO_PUBLIC_ADSENSE_LAYOUT_KEY_FEED };
 
 let scriptAdded = false;
 function loadAdSense() {
@@ -30,7 +32,7 @@ export function useShowAds(placement: keyof typeof SLOTS) {
 }
 
 // Reports when Google has no ad for this spot or an ad blocker stops it, so no empty box is left behind.
-function AdUnit({ slot, onEmpty }: { slot: string; onEmpty: () => void }) {
+function AdUnit({ slot, layoutKey, onEmpty }: { slot: string; layoutKey?: string; onEmpty: () => void }) {
   const pushed = useRef(false);
   const ref = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -60,8 +62,7 @@ function AdUnit({ slot, onEmpty }: { slot: string; onEmpty: () => void }) {
     style: { display: "block", width: "100%", minHeight: 120 },
     "data-ad-client": CLIENT,
     "data-ad-slot": slot,
-    "data-ad-format": "auto",
-    "data-full-width-responsive": "true",
+    ...(layoutKey ? { "data-ad-format": "fluid", "data-ad-layout-key": layoutKey } : { "data-ad-format": "auto", "data-full-width-responsive": "true" }),
   });
 }
 
@@ -86,7 +87,7 @@ export function AdSlot({ placement, testID, height }: { placement: keyof typeof 
   return (
     <View style={[styles.wrap, height ? { height, margin: 0, marginHorizontal: 0, marginVertical: 0, borderRadius: 0, borderWidth: 0, justifyContent: "center" } : null]} testID={testID}>
       <Text style={styles.label}>SPONSORED</Text>
-      <AdUnit slot={SLOTS[placement]!} onEmpty={onEmpty} />
+      <AdUnit slot={SLOTS[placement]!} layoutKey={LAYOUT_KEYS[placement]} onEmpty={onEmpty} />
     </View>
   );
 }

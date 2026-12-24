@@ -15,6 +15,9 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 13
+- AdSense in-feed unit wired: EXPO_PUBLIC_ADSENSE_SLOT_FEED=1419410216, fluid + layout key (EXPO_PUBLIC_ADSENSE_LAYOUT_KEY_FEED). Clips slot still unset (no clips ads)
+
 ## Dec 2026 — iteration 12
 - Guest browsing: signed-out visitors land on the feed (no login wall); browse feed/forum/clips/arena/search/squads/help/store/posts/profiles/games. Any action (like, comment, follow, post, subscribe) sends them to /login?next=… ; login has "Not now, keep browsing"; phone headers show SIGN IN for guests
 - Backend optional_user = read-only guest; other players' profiles hide owner-only settings
