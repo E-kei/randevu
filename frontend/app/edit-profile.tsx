@@ -119,7 +119,7 @@ export default function EditProfile() {
         <ColorPicker testID="edit-color" value={color} onChange={setColor} />
         <Text style={styles.label}>NEWS IN YOUR FEED</Text>
         <NewsTopicChips testID="edit-news-topics" value={topics} onChange={setTopics} />
-        <Text style={styles.hint}>{topics.length ? "Headlines from these topics show up between posts." : "None picked — you'll see top general news."}</Text>
+        <Text style={styles.hint}>{topics.length ? "Your feed shows mostly gaming and esports news, plus stories from these topics." : "Your feed shows gaming and esports news. Pick topics to mix in more."}</Text>
         <Text style={styles.label}>BADGE BESIDE YOUR NAME</Text>
         {owned.length ? (
           <View style={styles.wrap} testID="edit-badge-picker">

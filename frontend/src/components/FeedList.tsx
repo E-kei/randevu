@@ -14,7 +14,7 @@ import { NewsCard } from "@/src/components/NewsCard";
 const PAGE = 20;
 const AD_EVERY = 5; // a sponsored card after every 5 posts
 const NEWS_EVERY = 6; // a news headline after the 3rd post of every 6
-const HOT_EVERY = 7; // a trending post after the 5th post of every 7 (Newest only)
+const HOT_EVERY = 7; // a trending post after the 5th post of every 7
 
 type Props = {
   params: Record<string, string>;

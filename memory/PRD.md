@@ -15,6 +15,10 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 14
+- /api/news-feed now mainly gaming + esports news (2 of every 3 headlines); picked topics fill every 3rd slot; no picks = gaming/esports only
+- HOT tags + trending inserts now on both Newest and For You
+
 ## Dec 2026 — iteration 13
 - AdSense in-feed unit wired: EXPO_PUBLIC_ADSENSE_SLOT_FEED=1419410216, fluid + layout key (EXPO_PUBLIC_ADSENSE_LAYOUT_KEY_FEED). Clips slot still unset (no clips ads)
 

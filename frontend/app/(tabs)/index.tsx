@@ -127,7 +127,7 @@ export default function Home() {
       </View>
       <FeedList
         ads
-        trending={sort === "new"}
+        trending
         key={sort}
         testID="home-feed"
         params={{ sort }}

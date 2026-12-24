@@ -1549,17 +1549,27 @@ async def fetch_news(topic: str) -> list:
 
 @api.get("/news-feed")
 async def news_feed(topics: Optional[str] = None, user=Depends(optional_user)):
-    """Home-feed headlines from the given (or saved) topics; general news when none are picked."""
+    """Home-feed headlines: mainly gaming + esports news, with one story from the player's picked topics every third slot."""
     chosen = topics.split(",") if topics is not None else user.get("news_topics", [])
-    topics = [t for t in NEWS_TOPICS if t in chosen] or ["general"]
-    lists = await asyncio.gather(*[fetch_news(t) for t in topics])
+    picked = [t for t in NEWS_TOPICS if t in chosen and t != "gaming"]
+    base_topics = ["news", "esports"]
+    lists = await asyncio.gather(*[fetch_news(t) for t in base_topics + picked])
+
+    def mix(names, lsts):
+        return [it for row in zip_longest(*[[{**it, "topic": n} for it in l] for n, l in zip(names, lsts)]) for it in row if it]
+
+    gaming = iter(mix(base_topics, lists[:2]))
+    extra = iter(mix(picked, lists[2:]))
     out, seen = [], set()
-    for row in zip_longest(*[[{**it, "topic": t} for it in lst] for t, lst in zip(topics, lists)]):
-        for it in row:
+    while len(out) < 60:
+        batch = [next(gaming, None), next(gaming, None), next(extra, None)]
+        if not any(batch):
+            break
+        for it in batch:
             if it and it["id"] not in seen:
                 seen.add(it["id"])
                 out.append(it)
-    return out[:60]
+    return out
 
 
 # ---------------- Seed ----------------
