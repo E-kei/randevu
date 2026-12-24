@@ -15,6 +15,12 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 9
+- General news (BBC, NYT, Sky News, Al Jazeera; topic=general) mixed into home feed (Newest + For You) via NewsCard every 6 posts
+- Comment likes (comment_likes collection, POST /api/comments/{id}/like)
+- Profile banners (banner_path, 3:1 upload in Edit profile, shown on profile header)
+- Admin badge manager /admin-badges: badge_defs collection (seeded from code), edit label/icon/color/for sale/price/hidden; badge checkout uses live price (POST /api/store/badges/{id}/checkout); purchases set users.ad_free; open checkout reused
+
 ## Dec 2026 — iteration 8
 - Google Ads tracking: gtag AW-18650383789 in public/index.html; SIGNUP (email register + Google new account) and PURCHASE (payment success, once per session) via src/googleAds.ts
 - Creator Emote Marketplace (backend/emotes.py): admin-approved creators, packs with shortcodes, price/free/limited-until, publish/unpublish/soft remove, storefront tagline; HMAC-signed emote image URLs; write-time shortcode resolution saved on posts/comments/squad msgs/DMs; picker (search/recent/packs) + inline rendering; Stripe checkout reuse; 85/15 split in creator_earnings; Stripe Connect (Accounts v2) payouts — Connect NOT enabled on the Stripe account yet, so earnings stay pending

@@ -318,7 +318,7 @@ async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: 
         verified=u.get("verified", False), is_blocked=bool(viewer_blocked and u["id"] in viewer_blocked),
         avatar_path=u.get("avatar_path"), banner_path=u.get("banner_path"), badges=[b for b in u.get("badges", []) if b in BADGE_IDS],
         featured_badge=u.get("featured_badge"), has_password=bool(u.get("password_hash")),
-        next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"), ad_free=any(f"badge_{b}" in STORE_BY_KEY for b in u.get("badges", [])),
+        next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"), ad_free=bool(u.get("ad_free")) or any(f"badge_{b}" in STORE_BY_KEY for b in u.get("badges", [])),
     ).model_dump()
 
 
@@ -1703,6 +1703,14 @@ async def badge_checkout(badge_id: str, data: payments.CheckoutRequest, request:
     lookup_key = f"badge_{badge_id}"
     await _badge_pre_check(user, lookup_key)
     b = STORE_BY_KEY[lookup_key]
+    # Reuse an open checkout for the same badge so a double click or second tab can't charge twice.
+    open_tx = await db.payment_transactions.find_one(
+        {"user_id": user["id"], "lookup_key": lookup_key, "payment_status": {"$in": ["pending", "paid"]}, "checkout_url": {"$exists": True},
+         "created_at": {"$gt": datetime.now(timezone.utc) - timedelta(hours=23)}}, {"_id": 0}, sort=[("created_at", -1)])
+    if open_tx:
+        if open_tx["payment_status"] == "paid":
+            raise HTTPException(400, "Your payment for this badge is being processed")
+        return {"checkout_url": open_tx["checkout_url"], "session_id": open_tx["session_id"]}
     payments.stripe_ready()
     session = await run_in_threadpool(payments.create_checkout_session, dict(
         line_items=[{"price_data": {"currency": "usd", "unit_amount": b["price"],
@@ -1710,7 +1718,7 @@ async def badge_checkout(badge_id: str, data: payments.CheckoutRequest, request:
         mode="payment", success_url=f"{data.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}",
         cancel_url=f"{data.origin_url}/payment/cancel", metadata={"user_id": user["id"], "lookup_key": lookup_key}))
     await db.payment_transactions.insert_one({
-        "session_id": session.id, "user_id": user["id"], "lookup_key": lookup_key, "amount_cents": b["price"], "currency": "usd",
+        "session_id": session.id, "user_id": user["id"], "lookup_key": lookup_key, "amount_cents": b["price"], "currency": "usd", "checkout_url": session.url,
         "status": "initiated", "payment_status": "pending", "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)})
     return {"checkout_url": session.url, "session_id": session.id}
 
@@ -1724,11 +1732,13 @@ async def _badge_pre_check(user: dict, lookup_key: str) -> None:
 
 
 async def _grant_badge(user_id: str, lookup_key: str) -> None:
-    b = STORE_BY_KEY.get(lookup_key)
-    if not b:
+    # Paid = delivered, even if an admin unlisted or hid the badge after checkout started.
+    bid = lookup_key[len("badge_"):] if lookup_key.startswith("badge_") else ""
+    if not await db.badge_defs.find_one({"id": bid}, {"_id": 1}):
+        logger.error("paid for unknown badge %s", lookup_key)
         return
-    await db.users.update_one({"id": user_id}, {"$addToSet": {"badges": b["id"]}})
-    await db.users.update_one({"id": user_id, "featured_badge": {"$in": [None, ""]}}, {"$set": {"featured_badge": b["id"]}})
+    await db.users.update_one({"id": user_id}, {"$addToSet": {"badges": bid}, "$set": {"ad_free": True}})
+    await db.users.update_one({"id": user_id, "featured_badge": {"$in": [None, ""]}}, {"$set": {"featured_badge": bid}})
 
 
 BADGE_CATALOG = [
@@ -1777,6 +1787,7 @@ async def startup():
         await db.comment_likes.create_index([("comment_id", 1), ("user_id", 1)], unique=True)
         await db.badge_defs.create_index("id", unique=True)
         await db.payment_transactions.create_index("session_id")
+        await db.payment_transactions.create_index([("user_id", 1), ("lookup_key", 1), ("created_at", -1)])
         await db.emotes.create_index([("pack_id", 1), ("status", 1)])
         await db.emote_packs.create_index("id", unique=True)
         await db.emote_packs.create_index([("status", 1), ("sales_count", -1)])
