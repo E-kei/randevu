@@ -86,6 +86,13 @@ export const setAuthRequiredHandler = (fn: (() => void) | null) => {
   onAuthRequired = fn;
 };
 
+// Ask a signed-out visitor to sign in before they start an action (e.g. typing a reply).
+export const requireLogin = (): boolean => {
+  if (token) return true;
+  onAuthRequired?.();
+  return false;
+};
+
 export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const method = opts.method ?? "GET";
   // Signed-out website visitors: block write actions up front and prompt them to sign in.

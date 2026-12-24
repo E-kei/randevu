@@ -9,7 +9,7 @@ import * as Haptics from "expo-haptics";
 import { formatDistanceToNowStrict } from "date-fns";
 import { Ionicons } from "@/src/components/Icon";
 
-import { api, Lfg, Post } from "@/src/api";
+import { api, Lfg, Post, requireLogin } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { CATEGORY_META } from "@/src/games";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
@@ -286,7 +286,7 @@ export function PostCard({ post, index = 0, full = false, variant = "feed", hot 
             testID={`comment-button-${post.id}`}
             style={styles.action}
             hitSlop={8}
-            onPress={() => (full ? router.setParams({ focus: "1" }) : setReplying((r) => !r))}
+            onPress={() => requireLogin() && (full ? router.setParams({ focus: "1" }) : setReplying((r) => !r))}
           >
             <Ionicons name={replying ? "chatbubble" : "chatbubble-outline"} size={19} color={replying ? colors.brandPrimary : colors.muted} />
             <Text style={[styles.actionText, replying && { color: colors.brandPrimary }]} testID={`comment-count-${post.id}`}>

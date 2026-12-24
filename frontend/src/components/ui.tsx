@@ -20,6 +20,9 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { sz, useScale } from "@/src/scale";
 import { PressableScale } from "@/src/components/PressableScale";
 import { TypewriterText } from "@/src/components/TypewriterText";
+import { useAuth } from "@/src/auth";
+import { useLayout } from "@/src/responsive";
+import { currentPath } from "@/src/nextPath";
 
 export const haptic = () => Haptics.selectionAsync().catch(() => {});
 
@@ -167,6 +170,20 @@ export function Segmented({ options, value, onChange, testID }: { options: { key
   );
 }
 
+// Phone-size guests have no sidebar, so headers offer the way in.
+function GuestSignIn() {
+  const { user, loading } = useAuth();
+  const { desktop } = useLayout();
+  const router = useRouter();
+  const styles = useStyles();
+  if (loading || user || desktop) return null;
+  return (
+    <PressableScale testID="header-signin-button" onPress={() => router.push({ pathname: "/login", params: { next: currentPath() } })} style={styles.guestSignIn}>
+      <Text style={styles.guestSignInText}>SIGN IN</Text>
+    </PressableScale>
+  );
+}
+
 export function ScreenHeader({ title, kicker, right }: { title: string; kicker?: string; right?: React.ReactNode }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -178,7 +195,7 @@ export function ScreenHeader({ title, kicker, right }: { title: string; kicker?:
           {title}
         </Text>
       </Animated.View>
-      {right}
+      {right ?? <GuestSignIn />}
     </View>
   );
 }
@@ -196,7 +213,7 @@ export function StackHeader({ title, right }: { title: string; right?: React.Rea
       <Text style={styles.stackTitle} numberOfLines={1}>
         {title}
       </Text>
-      <View style={{ minWidth: sz(44), alignItems: "flex-end" }}>{right}</View>
+      <View style={{ minWidth: sz(44), alignItems: "flex-end" }}>{right ?? <GuestSignIn />}</View>
     </View>
   );
 }
@@ -307,6 +324,8 @@ const useStyles = makeStyles((c) => ({
   header: { flexDirection: "row", alignItems: "flex-end", paddingHorizontal: spacing.lg, paddingBottom: spacing.md, backgroundColor: c.surface, gap: spacing.sm },
   kicker: { fontFamily: fonts.display, color: c.brandPrimary, fontSize: 13, letterSpacing: 2 },
   headerTitle: { fontFamily: fonts.display, color: c.onSurface, fontSize: 32, lineHeight: 36, letterSpacing: 0.5 },
+  guestSignIn: { height: 34, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
+  guestSignInText: { fontFamily: fonts.display, fontSize: 14, letterSpacing: 1, color: c.onBrandPrimary },
   stackHeader: {
     flexDirection: "row",
     alignItems: "center",

@@ -315,7 +315,7 @@ async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: 
     is_following = False
     if viewer_id and viewer_id != u["id"]:
         is_following = bool(await db.follows.find_one({"follower_id": viewer_id, "following_id": u["id"]}))
-    return UserPublic(
+    out = UserPublic(
         id=u["id"], username=u["username"], bio=u.get("bio", ""), avatar_color=u.get("avatar_color", AVATAR_COLORS[0]),
         games=u.get("games", []), platforms=u.get("platforms", []), role=u.get("role", "user"),
         created_at=u["created_at"], followers=followers, following=following, posts=posts, is_following=is_following,
@@ -324,6 +324,10 @@ async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: 
         featured_badge=u.get("featured_badge"), has_password=bool(u.get("password_hash")),
         next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"), news_topics=u.get("news_topics", []), ad_free=bool(u.get("ad_free")) or bool(u.get("sub_badges")),
     ).model_dump()
+    if viewer_id is not None and viewer_id != u["id"]:
+        # account settings are only for the owner, not other players or signed-out visitors
+        out.update(news_topics=[], has_password=False, next_username_change_at=None, ad_free=False)
+    return out
 
 
 USERNAME_COOLDOWN = timedelta(days=14)
@@ -752,7 +756,7 @@ async def search(q: str = Query("", max_length=80), user=Depends(optional_user))
     if blocked:
         uq["id"] = {"$nin": blocked}
     udocs = await db.users.find(uq, {"_id": 0}).limit(10).to_list(10)
-    users = [await user_public(u, user["id"] or None, blocked) for u in udocs]
+    users = [await user_public(u, user["id"], blocked) for u in udocs]
     pq: dict = {"$or": [{"title": rx}, {"body": rx}, {"game": rx}]}
     if blocked:
         pq["author_id"] = {"$nin": blocked}

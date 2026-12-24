@@ -15,6 +15,10 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 12
+- Guest browsing: signed-out visitors land on the feed (no login wall); browse feed/forum/clips/arena/search/squads/help/store/posts/profiles/games. Any action (like, comment, follow, post, subscribe) sends them to /login?next=… ; login has "Not now, keep browsing"; phone headers show SIGN IN for guests
+- Backend optional_user = read-only guest; other players' profiles hide owner-only settings
+
 ## Dec 2026 — iteration 11
 - Badges are now Stripe monthly subscriptions (badge_subscriptions collection, users.sub_badges); cancel/resume at period end; removed + ad-free off when sub ends; legacy one-time buyers keep badges + ad_free (one-time migration app_meta)
 - Account deletion cancels live badge subscriptions + expires open checkouts; ended subs ignore stale events; off-sale subscribed badges stay listed for cancel

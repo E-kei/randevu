@@ -149,7 +149,7 @@ export default function Login() {
           ) : null}
           <Button testID="auth-submit-button" label={mode === "login" ? "Enter the lobby" : "Create account"} loading={busy} onPress={submit} />
           <Pressable testID="auth-browse-link" accessibilityRole="link" style={styles.browse} onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))}>
-            <Text style={styles.forgotText}>Not now, keep browsing</Text>
+            <Text style={styles.browseText}>Not now, keep browsing</Text>
           </Pressable>
         </Animated.View>
       </KeyboardAwareScrollView>
@@ -188,7 +188,6 @@ const useStyles = makeStyles((c) => ({
   games: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   error: { color: c.error, fontFamily: fonts.bodyMedium, fontSize: 14, marginVertical: spacing.sm },
   forgot: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center" },
-  browse: { alignSelf: "center", minHeight: 44, justifyContent: "center" },
   browse: { alignSelf: "center", minHeight: 44, justifyContent: "center", marginTop: spacing.sm },
   browseText: { fontFamily: fonts.bodyMedium, fontSize: 14, color: c.muted, textDecorationLine: "underline" },
   deskRoot: { flexDirection: "row" },

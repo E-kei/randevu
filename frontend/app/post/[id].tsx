@@ -9,7 +9,7 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@/src/components/Icon";
 
-import { api, Comment, Post } from "@/src/api";
+import { api, Comment, Post, requireLogin } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
@@ -202,6 +202,9 @@ export default function PostDetail() {
           <TextInput
             testID="comment-input"
             value={text}
+            onFocus={(e) => {
+              if (!requireLogin()) (e.target as any)?.blur?.();
+            }}
             onChangeText={setText}
             placeholder="Add a reply…"
             placeholderTextColor={colors.muted}
