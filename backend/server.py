@@ -304,8 +304,8 @@ async def guest_or_user(authorization: Optional[str] = Header(default=None)) -> 
 
 
 async def optional_user(authorization: Optional[str] = Header(default=None)) -> dict:
-    """Sign-in is required to see any content."""
-    return await current_user(authorization)
+    """Visitors can browse signed out (read-only guest); actions still use current_user."""
+    return await guest_or_user(authorization)
 
 
 async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: Optional[List[str]] = None) -> dict:
@@ -1544,7 +1544,7 @@ async def fetch_news(topic: str) -> list:
 
 
 @api.get("/news-feed")
-async def news_feed(topics: Optional[str] = None, user=Depends(current_user)):
+async def news_feed(topics: Optional[str] = None, user=Depends(optional_user)):
     """Home-feed headlines from the given (or saved) topics; general news when none are picked."""
     chosen = topics.split(",") if topics is not None else user.get("news_topics", [])
     topics = [t for t in NEWS_TOPICS if t in chosen] or ["general"]

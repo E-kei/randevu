@@ -1,22 +1,18 @@
 import React from "react";
 import { Platform } from "react-native";
-import { Redirect, Tabs } from "expo-router";
+import { Tabs } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { Ionicons } from "@/src/components/Icon";
 
-import { useAuth } from "@/src/auth";
 import { usesNativeTabs } from "@/src/navigation";
 import { isWeb, useLayout } from "@/src/responsive";
 import { useScale } from "@/src/scale";
 import { fonts, useTheme } from "@/src/theme";
 
 export default function TabsLayout() {
-  const { user, loading } = useAuth();
   const { colors } = useTheme();
   const { desktop } = useLayout();
   const scale = useScale();
-  // The phone app is sign-in first; the website lets visitors browse before signing in.
-  if (!loading && !user) return <Redirect href="/login" />;
 
   if (usesNativeTabs) {
     return (

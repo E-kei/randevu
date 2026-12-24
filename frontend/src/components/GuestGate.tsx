@@ -17,10 +17,8 @@ export function GuestGate() {
 
   useEffect(() => {
     setAuthRequiredHandler(() => {
-      toast("Sign in to join the conversation", {
-        type: "info",
-        action: { label: "Sign in", onPress: () => router.push({ pathname: "/login", params: { next: currentPath() } }) },
-      });
+      toast("Sign in to like, reply and post", { type: "info" });
+      router.push({ pathname: "/login", params: { next: currentPath() } });
     });
     return () => setAuthRequiredHandler(null);
   }, [router, toast]);

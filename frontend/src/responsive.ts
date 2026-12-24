@@ -12,9 +12,10 @@ export function useLayout() {
   return { desktop, wide: desktop && width >= WIDE_MIN, width };
 }
 
-// Screens a signed-out visitor may open; everything else requires sign-in. Post permalinks are public.
-export const PUBLIC_PATHS = ["/login", "/forgot-password"];
-export const isAuthOnlyPath = (p: string) => !PUBLIC_PATHS.includes(p) && !p.startsWith("/post/");
+// Screens a signed-out visitor may browse; everything else (inbox, settings, posting, buying) requires sign-in.
+export const PUBLIC_PATHS = ["/", "/forum", "/clips", "/arena", "/search", "/squads", "/lfg", "/help", "/store", "/login", "/forgot-password"];
+const PUBLIC_PREFIXES = ["/post/", "/user/", "/game/"];
+export const isAuthOnlyPath = (p: string) => !PUBLIC_PATHS.includes(p) && !PUBLIC_PREFIXES.some((x) => p.startsWith(x));
 
 // Screens that render full-bleed (no sidebar) on desktop.
 export const BARE_PATHS = ["/login", "/forgot-password"];
