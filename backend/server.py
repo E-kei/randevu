@@ -1519,9 +1519,10 @@ async def fetch_news(topic: str) -> list:
 
 
 @api.get("/news-feed")
-async def news_feed(user=Depends(current_user)):
-    """Home-feed headlines from the player's chosen topics (general news when none are picked)."""
-    topics = [t for t in user.get("news_topics", []) if t in NEWS_TOPICS] or ["general"]
+async def news_feed(topics: Optional[str] = None, user=Depends(current_user)):
+    """Home-feed headlines from the given (or saved) topics; general news when none are picked."""
+    chosen = topics.split(",") if topics is not None else user.get("news_topics", [])
+    topics = [t for t in NEWS_TOPICS if t in chosen] or ["general"]
     lists = await asyncio.gather(*[fetch_news(t) for t in topics])
     out, seen = [], set()
     for row in zip_longest(*[[{**it, "topic": t} for it in lst] for t, lst in zip(topics, lists)]):

@@ -31,7 +31,7 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
   // Home feed also mixes in headlines from the player's chosen news topics (general news when none are picked).
   const { user } = useAuth();
   const topics = (user?.news_topics ?? []).join(",");
-  const news = useQuery({ queryKey: ["news-feed", topics], queryFn: () => api<NewsItem[]>("/news-feed"), enabled: ads, staleTime: 10 * 60000 });
+  const news = useQuery({ queryKey: ["news-feed", topics], queryFn: () => api<NewsItem[]>(`/news-feed?topics=${encodeURIComponent(topics)}`), enabled: ads, staleTime: 10 * 60000 });
   const hotQ = useQuery({ queryKey: ["posts", { sort: "top", hot: "1" }], queryFn: () => api<Post[]>("/posts?sort=top&limit=12"), enabled: trending, staleTime: 5 * 60000 });
   const newsAt = (index: number) => (ads && (index + 1) % NEWS_EVERY === 3 ? news.data?.[Math.floor(index / NEWS_EVERY) % (news.data?.length || 1)] : undefined);
   const { colors } = useTheme();
@@ -43,14 +43,18 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
     getNextPageParam: (last, all) => (last.length < PAGE ? undefined : all.length * PAGE),
   });
   const posts = q.data?.pages.flat() ?? [];
-  const ids = new Set(posts.slice(0, 60).map((p) => p.id));
+  const ids = new Set(posts.map((p) => p.id));
   const trendingPosts = (hotQ.data ?? []).filter((p) => p.like_count + p.comment_count > 0).slice(0, 6);
   const hotIds = new Set(trendingPosts.map((p) => p.id));
   const hot = trendingPosts.filter((p) => !ids.has(p.id));
   const hotAt = (index: number) => (trending && (index + 1) % HOT_EVERY === 5 ? hot[Math.floor(index / HOT_EVERY)] : undefined);
   const [visible, setVisible] = useState<Set<string>>(() => new Set());
+  const hotRef = useRef(hotAt);
+  hotRef.current = hotAt;
   const onViewable = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
-    setVisible(new Set(viewableItems.map((v) => String(v.key))));
+    // A row's inserted trending post counts as visible along with the row itself.
+    const hotIds = viewableItems.map((v) => (v.index != null ? hotRef.current(v.index)?.id : undefined)).filter(Boolean) as string[];
+    setVisible(new Set([...viewableItems.map((v) => String(v.key)), ...hotIds]));
   }).current;
   const viewConfig = useRef({ itemVisiblePercentThreshold: 35 }).current;
 
@@ -65,7 +69,7 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
       renderItem={({ item, index }) => (
         <>
           <PostCard post={item} index={index} variant={variant} hot={trending && hotIds.has(item.id)} />
-          {hotAt(index) ? <PostCard post={hotAt(index)!} index={index} hot /> : null}
+          {hotAt(index) ? <PostCard key={hotAt(index)!.id} post={hotAt(index)!} index={index} hot /> : null}
           {newsAt(index) ? <NewsCard item={newsAt(index)!} testID={`feed-news-${index}`} /> : null}
           {ads && (index + 1) % AD_EVERY === 0 && index < posts.length - 1 ? <AdSlot placement="feed" testID={`feed-ad-${index}`} /> : null}
         </>

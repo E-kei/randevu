@@ -15,6 +15,11 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 10
+- News topics (tech, entertainment, science, gaming, art, money) saved in users.news_topics; chips on home feed + Edit profile; GET /api/news-feed?topics=
+- Newest feed: trending posts (top engagement) get shining HOT tag (HotTag.tsx); unseen trending posts inserted every 7 posts
+- Badge "og" renamed to "Sosen"
+
 ## Dec 2026 — iteration 9
 - General news (BBC, NYT, Sky News, Al Jazeera; topic=general) mixed into home feed (Newest + For You) via NewsCard every 6 posts
 - Comment likes (comment_likes collection, POST /api/comments/{id}/like)
