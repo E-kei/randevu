@@ -1169,6 +1169,24 @@ async def delete_account(data: DeleteAccountIn, user=Depends(current_user)):
     if user.get("role") == "admin":
         raise HTTPException(400, "The admin account can't be deleted from the app")
     uid = user["id"]
+    # Stop billing first: a deleted account can't reach the store to cancel.
+    live = await db.badge_subscriptions.find({"user_id": uid, "status": {"$nin": list(SUB_DEAD)}}, {"_id": 0, "sub_id": 1}).to_list(50)
+    for r in live:
+        try:
+            payments.stripe_ready()
+            await run_in_threadpool(stripe.Subscription.cancel, r["sub_id"])
+        except stripe.error.InvalidRequestError:
+            pass  # already cancelled at Stripe
+        except Exception as e:  # noqa: BLE001
+            logger.error("could not cancel subscription %s on delete: %s", r["sub_id"], e)
+            raise HTTPException(503, "We couldn't stop your badge subscription. Please try again in a minute.")
+    await db.badge_subscriptions.update_many({"user_id": uid}, {"$set": {"status": "canceled", "updated_at": now_iso()}})
+    open_tx = await db.payment_transactions.find({"user_id": uid, "payment_status": "pending", "session_id": {"$exists": True}}, {"_id": 0, "session_id": 1}).to_list(50)
+    for t in open_tx:
+        try:
+            await run_in_threadpool(stripe.checkout.Session.expire, t["session_id"])
+        except Exception:  # noqa: BLE001
+            pass  # already completed or expired
     post_ids = [p["id"] async for p in db.posts.find({"author_id": uid}, {"id": 1})]
     await db.comments.delete_many({"$or": [{"author_id": uid}, {"post_id": {"$in": post_ids}}]})
     await db.messages.delete_many({"$or": [{"author_id": uid}, {"post_id": {"$in": post_ids}}]})
@@ -1740,6 +1758,8 @@ def _period_end(sub: dict) -> Optional[str]:
 async def apply_badge_subscription(sub: dict) -> None:
     """Keeps a monthly badge in sync with its Stripe subscription: shown while paid, removed once it ends."""
     rec = await db.badge_subscriptions.find_one({"sub_id": sub["id"]}, {"_id": 0}) or {}
+    if rec.get("status") in SUB_DEAD:
+        return  # ended subscriptions never come back; ignore late or replayed events
     meta = sub.get("metadata") or {}
     user_id, badge_id = meta.get("user_id") or rec.get("user_id"), meta.get("badge_id") or rec.get("badge_id")
     if not user_id or not badge_id:
@@ -1779,7 +1799,11 @@ async def store_badges(user=Depends(optional_user)):
     owned, subbed = set(u.get("badges", [])), set(u.get("sub_badges", []))
     subs = {r["badge_id"]: r async for r in db.badge_subscriptions.find({"user_id": user["id"], "status": {"$in": list(SUB_LIVE)}}, {"_id": 0}).sort("created_at", 1)}
     out = []
-    for b in STORE_BADGES:
+    # Badges taken off sale stay listed for their subscribers so they can still cancel.
+    extra = [i for i in subs if i not in {x["id"] for x in STORE_BADGES}]
+    listed = STORE_BADGES + [{k: d[k] for k in ("id", "label", "icon", "color")} | {"price": d.get("price_cents", 0), "off_sale": True}
+                             async for d in db.badge_defs.find({"id": {"$in": extra}}, {"_id": 0})]
+    for b in listed:
         s = subs.get(b["id"])
         out.append({**b, "lookup_key": f"badge_{b['id']}", "owned": b["id"] in owned, "permanent": b["id"] in owned and b["id"] not in subbed,
                     "interval": "month", "subscription": {k: s.get(k) for k in ("status", "renews_at", "cancel_at_period_end")} if s else None})

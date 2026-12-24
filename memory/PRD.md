@@ -15,6 +15,12 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 11
+- Badges are now Stripe monthly subscriptions (badge_subscriptions collection, users.sub_badges); cancel/resume at period end; removed + ad-free off when sub ends; legacy one-time buyers keep badges + ad_free (one-time migration app_meta)
+- Account deletion cancels live badge subscriptions + expires open checkouts; ended subs ignore stale events; off-sale subscribed badges stay listed for cancel
+- Emote owners can download pack ZIP (GET /api/emotes/packs/{id}/download) or single files (GET /api/emotes/{id}/download)
+- Creator price edits apply to new buyers immediately (checkout reuse keyed by price)
+
 ## Dec 2026 — iteration 10
 - News topics (tech, entertainment, science, gaming, art, money) saved in users.news_topics; chips on home feed + Edit profile; GET /api/news-feed?topics=
 - Newest feed: trending posts (top engagement) get shining HOT tag (HotTag.tsx); unseen trending posts inserted every 7 posts
