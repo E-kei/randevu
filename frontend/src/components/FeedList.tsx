@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, FlatList, RefreshControl, Text, View, ViewToken } from "react-native";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/src/auth";
 
 import { api, NewsItem, Post } from "@/src/api";
 import { VisibleContext } from "@/src/visibility";
@@ -13,6 +14,7 @@ import { NewsCard } from "@/src/components/NewsCard";
 const PAGE = 20;
 const AD_EVERY = 5; // a sponsored card after every 5 posts
 const NEWS_EVERY = 6; // a news headline after the 3rd post of every 6
+const HOT_EVERY = 7; // a trending post after the 5th post of every 7 (Newest only)
 
 type Props = {
   params: Record<string, string>;
@@ -22,11 +24,15 @@ type Props = {
   bottomPad: number;
   testID?: string;
   ads?: boolean;
+  trending?: boolean;
 };
 
-export function FeedList({ params, header, empty, variant = "feed", bottomPad, testID, ads = false }: Props) {
-  // Home feed also mixes in general headlines from outside news sources.
-  const news = useQuery({ queryKey: ["external-news", "general"], queryFn: () => api<NewsItem[]>("/external-news?topic=general"), enabled: ads, staleTime: 10 * 60000 });
+export function FeedList({ params, header, empty, variant = "feed", bottomPad, testID, ads = false, trending = false }: Props) {
+  // Home feed also mixes in headlines from the player's chosen news topics (general news when none are picked).
+  const { user } = useAuth();
+  const topics = (user?.news_topics ?? []).join(",");
+  const news = useQuery({ queryKey: ["news-feed", topics], queryFn: () => api<NewsItem[]>("/news-feed"), enabled: ads, staleTime: 10 * 60000 });
+  const hotQ = useQuery({ queryKey: ["posts", { sort: "top", hot: "1" }], queryFn: () => api<Post[]>("/posts?sort=top&limit=12"), enabled: trending, staleTime: 5 * 60000 });
   const newsAt = (index: number) => (ads && (index + 1) % NEWS_EVERY === 3 ? news.data?.[Math.floor(index / NEWS_EVERY) % (news.data?.length || 1)] : undefined);
   const { colors } = useTheme();
   const qs = new URLSearchParams(params).toString();
@@ -37,6 +43,11 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
     getNextPageParam: (last, all) => (last.length < PAGE ? undefined : all.length * PAGE),
   });
   const posts = q.data?.pages.flat() ?? [];
+  const ids = new Set(posts.slice(0, 60).map((p) => p.id));
+  const trendingPosts = (hotQ.data ?? []).filter((p) => p.like_count + p.comment_count > 0).slice(0, 6);
+  const hotIds = new Set(trendingPosts.map((p) => p.id));
+  const hot = trendingPosts.filter((p) => !ids.has(p.id));
+  const hotAt = (index: number) => (trending && (index + 1) % HOT_EVERY === 5 ? hot[Math.floor(index / HOT_EVERY)] : undefined);
   const [visible, setVisible] = useState<Set<string>>(() => new Set());
   const onViewable = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     setVisible(new Set(viewableItems.map((v) => String(v.key))));
@@ -53,7 +64,8 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
       viewabilityConfig={viewConfig}
       renderItem={({ item, index }) => (
         <>
-          <PostCard post={item} index={index} variant={variant} />
+          <PostCard post={item} index={index} variant={variant} hot={trending && hotIds.has(item.id)} />
+          {hotAt(index) ? <PostCard post={hotAt(index)!} index={index} hot /> : null}
           {newsAt(index) ? <NewsCard item={newsAt(index)!} testID={`feed-news-${index}`} /> : null}
           {ads && (index + 1) % AD_EVERY === 0 && index < posts.length - 1 ? <AdSlot placement="feed" testID={`feed-ad-${index}`} /> : null}
         </>

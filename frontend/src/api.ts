@@ -71,10 +71,11 @@ export type User = {
   creator_status?: "pending" | "approved" | "rejected" | null;
   ad_free?: boolean;
   banner_path?: string | null;
+  news_topics?: string[];
   has_password?: boolean;
 };
 export type Comment = { id: string; post_id: string; body: string; created_at: string; author: Author; emote_urls?: Record<string, string>; like_count?: number; liked?: boolean };
-export type NewsItem = { id: string; title: string; summary: string; link: string; image: string | null; source: string; published_at: string };
+export type NewsItem = { id: string; title: string; summary: string; link: string; image: string | null; source: string; published_at: string; topic?: string };
 export type StoreBadge = { id: string; label: string; icon: string; color: string; price: number; lookup_key: string; owned: boolean };
 
 let onAuthRequired: (() => void) | null = null;

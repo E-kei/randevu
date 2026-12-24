@@ -16,6 +16,7 @@ import { ColorPicker } from "@/src/components/ColorPicker";
 import { UsernameEditor } from "@/src/components/UsernameEditor";
 import { BadgePill } from "@/src/components/Badge";
 import { pickAndUploadSquareImage } from "@/src/pickImage";
+import { NewsTopicChips } from "@/src/components/NewsTopicChips";
 
 export default function EditProfile() {
   const styles = useStyles();
@@ -47,6 +48,7 @@ export default function EditProfile() {
     }
   };
   const [color, setColor] = useState<string | null>(user?.avatar_color ?? null);
+  const [topics, setTopics] = useState<string[]>(user?.news_topics ?? []);
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!user || loadedFor.current === user.id) return;
@@ -58,6 +60,7 @@ export default function EditProfile() {
     setBanner(user.banner_path ?? null);
     setBadge(user.featured_badge ?? null);
     setColor(user.avatar_color);
+    setTopics(user.news_topics ?? []);
   }, [user]);
 
   const pickPhoto = async () => {
@@ -76,7 +79,7 @@ export default function EditProfile() {
   const save = async () => {
     setBusy(true);
     try {
-      const u = await api<User>("/users/me", { method: "PUT", body: { bio, games, platforms, avatar_path: photo ?? "", banner_path: banner ?? "", featured_badge: badge ?? "", avatar_color: color ?? undefined } });
+      const u = await api<User>("/users/me", { method: "PUT", body: { bio, games, platforms, avatar_path: photo ?? "", banner_path: banner ?? "", featured_badge: badge ?? "", avatar_color: color ?? undefined, news_topics: topics } });
       setUser(u);
       qc.invalidateQueries({ queryKey: ["user"] });
       qc.invalidateQueries({ queryKey: ["posts"] });
@@ -114,6 +117,9 @@ export default function EditProfile() {
         </View>
         <Text style={styles.label}>YOUR COLOR</Text>
         <ColorPicker testID="edit-color" value={color} onChange={setColor} />
+        <Text style={styles.label}>NEWS IN YOUR FEED</Text>
+        <NewsTopicChips testID="edit-news-topics" value={topics} onChange={setTopics} />
+        <Text style={styles.hint}>{topics.length ? "Headlines from these topics show up between posts." : "None picked — you'll see top general news."}</Text>
         <Text style={styles.label}>BADGE BESIDE YOUR NAME</Text>
         {owned.length ? (
           <View style={styles.wrap} testID="edit-badge-picker">

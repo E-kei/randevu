@@ -26,6 +26,7 @@ import { useIsVisible } from "@/src/visibility";
 import { LatestComment, QuickReply } from "@/src/components/QuickReply";
 import { ModerationSheet } from "@/src/components/Sheet";
 import { useSharePost } from "@/src/sharePost";
+import { HotTag } from "@/src/components/HotTag";
 
 export const ago = (iso: string) => formatDistanceToNowStrict(new Date(iso), { addSuffix: false }).replace(/ (\w)\w*$/, "$1");
 
@@ -184,9 +185,9 @@ function SolvedButton({ post }: { post: Post }) {
   );
 }
 
-type Props = { post: Post; index?: number; full?: boolean; variant?: "feed" | "thread" };
+type Props = { post: Post; index?: number; full?: boolean; variant?: "feed" | "thread"; hot?: boolean };
 
-export function PostCard({ post, index = 0, full = false, variant = "feed" }: Props) {
+export function PostCard({ post, index = 0, full = false, variant = "feed", hot = false }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const router = useRouter();
@@ -252,6 +253,7 @@ export function PostCard({ post, index = 0, full = false, variant = "feed" }: Pr
             </View>
           </Pressable>
           <View style={styles.tags}>
+            {hot ? <HotTag testID={`post-hot-${post.id}`} /> : null}
             {post.category === "help" && post.solved ? <Tag label="SOLVED" icon="checkmark-circle" /> : null}
             <Tag label={post.category === "help" ? (post.help_type === "guide" ? "GUIDE" : "STUCK") : meta.label} icon={post.category === "help" && post.help_type === "guide" ? "school" : meta.icon} />
           </View>

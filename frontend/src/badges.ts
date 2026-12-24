@@ -8,7 +8,7 @@ export const BADGES: BadgeDef[] = [
   { id: "moderator", label: "Moderator", icon: "shield-checkmark", color: "#18FFFF" },
   { id: "champion", label: "Tournament Champ", icon: "medal", color: "#FF9100" },
   { id: "coach", label: "Coach", icon: "school", color: "#69F0AE" },
-  { id: "og", label: "OG Member", icon: "flame", color: "#FF5252" },
+  { id: "og", label: "Sosen", icon: "flame", color: "#FF5252" },
   { id: "helper", label: "Top Helper", icon: "help-buoy", color: "#40C4FF" },
   { id: "legend", label: "Legend", icon: "diamond", color: "#00E5FF" },
   { id: "clutch_king", label: "Clutch King", icon: "flash", color: "#FFEA00" },

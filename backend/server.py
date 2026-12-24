@@ -1,3 +1,4 @@
+from itertools import zip_longest
 import asyncio
 import os
 import logging
@@ -130,7 +131,7 @@ BADGES = [
     {"id": "moderator", "label": "Moderator", "icon": "shield-checkmark", "color": "#18FFFF"},
     {"id": "champion", "label": "Tournament Champ", "icon": "medal", "color": "#FF9100"},
     {"id": "coach", "label": "Coach", "icon": "school", "color": "#69F0AE"},
-    {"id": "og", "label": "OG Member", "icon": "flame", "color": "#FF5252"},
+    {"id": "og", "label": "Sosen", "icon": "flame", "color": "#FF5252"},
     {"id": "helper", "label": "Top Helper", "icon": "help-buoy", "color": "#40C4FF"},
 ]
 # Exclusive badges sold in the Pro Badge Store (price in cents). Edit here to change names or prices.
@@ -195,6 +196,7 @@ class UserPublic(BaseModel):
     next_username_change_at: Optional[str] = None
     creator_status: Optional[str] = None
     ad_free: bool = False
+    news_topics: List[str] = []
 
 class UserUpdate(BaseModel):
     bio: Optional[str] = Field(default=None, max_length=200)
@@ -204,6 +206,7 @@ class UserUpdate(BaseModel):
     banner_path: Optional[str] = Field(default=None, max_length=300)  # "" removes the banner
     featured_badge: Optional[str] = Field(default=None, max_length=30)  # "" hides the badge
     avatar_color: Optional[str] = Field(default=None, max_length=9)
+    news_topics: Optional[List[str]] = Field(default=None, max_length=10)
 
 
 class BadgeAwardIn(BaseModel):
@@ -318,7 +321,7 @@ async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: 
         verified=u.get("verified", False), is_blocked=bool(viewer_blocked and u["id"] in viewer_blocked),
         avatar_path=u.get("avatar_path"), banner_path=u.get("banner_path"), badges=[b for b in u.get("badges", []) if b in BADGE_IDS],
         featured_badge=u.get("featured_badge"), has_password=bool(u.get("password_hash")),
-        next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"), ad_free=bool(u.get("ad_free")) or any(f"badge_{b}" in STORE_BY_KEY for b in u.get("badges", [])),
+        next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"), news_topics=u.get("news_topics", []), ad_free=bool(u.get("ad_free")) or any(f"badge_{b}" in STORE_BY_KEY for b in u.get("badges", [])),
     ).model_dump()
 
 
@@ -485,6 +488,8 @@ async def update_me(data: UserUpdate, user=Depends(current_user)):
     upd = {k: v for k, v in data.model_dump().items() if v is not None}
     if upd.get("bio"):
         await moderation.check_text(db, user, "profile bio", upd["bio"])
+    if "news_topics" in upd:
+        upd["news_topics"] = [t for t in NEWS_TOPICS if t in upd["news_topics"]]
     if "avatar_color" in upd and upd["avatar_color"] not in AVATAR_COLORS:
         raise HTTPException(400, "Pick one of the available colors")
     if "banner_path" in upd:
@@ -548,6 +553,7 @@ async def seed_badge_defs() -> None:
         await db.badge_defs.update_one({"id": b["id"]}, {"$setOnInsert": {
             **{k: b[k] for k in ("id", "label", "icon", "color")}, "for_sale": b["id"] in store, "price_cents": store.get(b["id"], 0),
             "hidden": False, "sort": i, "created_at": now_iso()}}, upsert=True)
+    await db.badge_defs.update_one({"id": "og", "label": "OG Member"}, {"$set": {"label": "Sosen"}})
     await reload_badges()
 
 
@@ -1440,7 +1446,14 @@ FEEDS = {
     "esports": ["https://www.dexerto.com/feed/category/esports/", "https://esportsinsider.com/feed"],
     "general": ["https://feeds.bbci.co.uk/news/rss.xml", "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml",
                 "https://feeds.skynews.com/feeds/rss/world.xml", "https://www.aljazeera.com/xml/rss/all.xml"],
+    "tech": ["https://feeds.bbci.co.uk/news/technology/rss.xml", "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml"],
+    "entertainment": ["https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml", "https://rss.nytimes.com/services/xml/rss/nyt/Movies.xml"],
+    "science": ["https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "https://rss.nytimes.com/services/xml/rss/nyt/Science.xml"],
+    "gaming": ["https://www.gamespot.com/feeds/mashup/", "https://feeds.feedburner.com/ign/games-all"],
+    "art": ["https://rss.nytimes.com/services/xml/rss/nyt/ArtandDesign.xml", "https://www.artnews.com/feed/"],
+    "money": ["https://feeds.bbci.co.uk/news/business/rss.xml", "https://rss.nytimes.com/services/xml/rss/nyt/YourMoney.xml"],
 }
+NEWS_TOPICS = ["tech", "entertainment", "science", "gaming", "art", "money"]
 _news_cache: dict[str, tuple[float, list]] = {}
 MEDIA_NS = "{http://search.yahoo.com/mrss/}"
 
@@ -1476,7 +1489,11 @@ def parse_feed(xml: bytes, source: str) -> list:
 
 
 @api.get("/external-news")
-async def external_news(topic: Literal["news", "esports", "general"] = "news", user=Depends(optional_user)):
+async def external_news(topic: Literal["news", "esports", "general", "tech", "entertainment", "science", "gaming", "art", "money"] = "news", user=Depends(optional_user)):
+    return await fetch_news(topic)
+
+
+async def fetch_news(topic: str) -> list:
     cached = _news_cache.get(topic)
     if cached and time.time() - cached[0] < (900 if cached[1] else 120):
         return cached[1]
@@ -1491,7 +1508,7 @@ async def external_news(topic: Literal["news", "esports", "general"] = "news", u
             src = re.sub(r"^www\.|^feeds\.", "", httpx.URL(url).host).split(".")[0].upper()
             if "feedburner" in url:
                 src = "IGN"
-            src = next((n for k, n in (("bbci", "BBC"), ("nytimes", "NYT"), ("skynews", "SKY NEWS"), ("aljazeera", "AL JAZEERA")) if k in url), src)
+            src = next((n for k, n in (("bbci", "BBC"), ("nytimes", "NYT"), ("skynews", "SKY NEWS"), ("aljazeera", "AL JAZEERA"), ("theverge", "THE VERGE"), ("polygon", "POLYGON"), ("artnews", "ARTNEWS")) if k in url), src)
             items.extend(parse_feed(r.content, src)[:15])  # cap per source so every outlet shows up
         except Exception as e:
             logger.warning("feed parse failed %s: %s", url, e)
@@ -1499,6 +1516,20 @@ async def external_news(topic: Literal["news", "esports", "general"] = "news", u
     items = items[:40]
     _news_cache[topic] = (time.time(), items)
     return items
+
+
+@api.get("/news-feed")
+async def news_feed(user=Depends(current_user)):
+    """Home-feed headlines from the player's chosen topics (general news when none are picked)."""
+    topics = [t for t in user.get("news_topics", []) if t in NEWS_TOPICS] or ["general"]
+    lists = await asyncio.gather(*[fetch_news(t) for t in topics])
+    out, seen = [], set()
+    for row in zip_longest(*[[{**it, "topic": t} for it in lst] for t, lst in zip(topics, lists)]):
+        for it in row:
+            if it and it["id"] not in seen:
+                seen.add(it["id"])
+                out.append(it)
+    return out[:60]
 
 
 # ---------------- Seed ----------------

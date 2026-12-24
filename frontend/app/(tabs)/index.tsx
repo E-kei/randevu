@@ -6,8 +6,9 @@ import Animated, { ZoomIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@/src/components/Icon";
 
-import { api } from "@/src/api";
+import { api, User } from "@/src/api";
 import { useAuth } from "@/src/auth";
+import { NewsTopicChips } from "@/src/components/NewsTopicChips";
 import { GAMES } from "@/src/games";
 import { usesNativeTabs } from "@/src/navigation";
 import { useLayout } from "@/src/responsive";
@@ -24,7 +25,16 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const bottomChrome = usesNativeTabs ? insets.bottom : 0;
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
+  const saveTopics = async (news_topics: string[]) => {
+    if (!user) return;
+    setUser({ ...user, news_topics });
+    try {
+      setUser(await api<User>("/users/me", { method: "PUT", body: { news_topics } }));
+    } catch {
+      setUser(user);
+    }
+  };
   const { desktop } = useLayout();
   const [sort, setSort] = useState("new");
   const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("/activity/unread"), refetchInterval: 15000, enabled: !!user });
@@ -113,9 +123,11 @@ export default function Home() {
             { key: "foryou", label: "For You" },
           ]}
         />
+        {user ? <NewsTopicChips testID="home-news-topics" value={user.news_topics ?? []} onChange={saveTopics} /> : null}
       </View>
       <FeedList
         ads
+        trending={sort === "new"}
         key={sort}
         testID="home-feed"
         params={{ sort }}
