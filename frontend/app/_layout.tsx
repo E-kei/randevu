@@ -10,10 +10,17 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { ErrorBoundary } from "@/src/components/error-boundary";
 import { queryClient } from "@/src/query-client";
 import { AuthProvider, useAuth } from "@/src/auth";
+import { api } from "@/src/api";
+import { BadgeDef, setBadges } from "@/src/badges";
 
 // Screens mount only after the saved login is restored, so their first requests carry the token.
 function AuthReady({ children, fallback }: { children: React.ReactNode; fallback: React.ReactElement }) {
   const { loading } = useAuth();
+  // Admin-edited badges: load once and re-render so names and icons stay current.
+  const [, setBadgeVersion] = useState(0);
+  useEffect(() => {
+    api<BadgeDef[]>("/badges").then((b) => { setBadges(b); setBadgeVersion((v) => v + 1); }).catch(() => {});
+  }, []);
   return loading ? fallback : <>{children}</>;
 }
 import { ToastProvider } from "@/src/toast";

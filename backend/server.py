@@ -4,6 +4,7 @@ import logging
 import time
 import uuid
 import json
+from urllib.parse import urlparse
 import re
 import secrets
 import xml.etree.ElementTree as ET
@@ -187,17 +188,20 @@ class UserPublic(BaseModel):
     verified: bool = False
     is_blocked: bool = False
     avatar_path: Optional[str] = None
+    banner_path: Optional[str] = None
     badges: List[str] = []
     featured_badge: Optional[str] = None
     has_password: bool = True
     next_username_change_at: Optional[str] = None
     creator_status: Optional[str] = None
+    ad_free: bool = False
 
 class UserUpdate(BaseModel):
     bio: Optional[str] = Field(default=None, max_length=200)
     games: Optional[List[str]] = None
     platforms: Optional[List[str]] = None
     avatar_path: Optional[str] = Field(default=None, max_length=300)  # "" removes the photo
+    banner_path: Optional[str] = Field(default=None, max_length=300)  # "" removes the banner
     featured_badge: Optional[str] = Field(default=None, max_length=30)  # "" hides the badge
     avatar_color: Optional[str] = Field(default=None, max_length=9)
 
@@ -312,9 +316,9 @@ async def user_public(u: dict, viewer_id: Optional[str] = None, viewer_blocked: 
         games=u.get("games", []), platforms=u.get("platforms", []), role=u.get("role", "user"),
         created_at=u["created_at"], followers=followers, following=following, posts=posts, is_following=is_following,
         verified=u.get("verified", False), is_blocked=bool(viewer_blocked and u["id"] in viewer_blocked),
-        avatar_path=u.get("avatar_path"), badges=[b for b in u.get("badges", []) if b in BADGE_IDS],
+        avatar_path=u.get("avatar_path"), banner_path=u.get("banner_path"), badges=[b for b in u.get("badges", []) if b in BADGE_IDS],
         featured_badge=u.get("featured_badge"), has_password=bool(u.get("password_hash")),
-        next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"),
+        next_username_change_at=next_username_change(u), creator_status=u.get("creator_status"), ad_free=any(f"badge_{b}" in STORE_BY_KEY for b in u.get("badges", [])),
     ).model_dump()
 
 
@@ -483,6 +487,11 @@ async def update_me(data: UserUpdate, user=Depends(current_user)):
         await moderation.check_text(db, user, "profile bio", upd["bio"])
     if "avatar_color" in upd and upd["avatar_color"] not in AVATAR_COLORS:
         raise HTTPException(400, "Pick one of the available colors")
+    if "banner_path" in upd:
+        if upd["banner_path"] == "":
+            upd["banner_path"] = None
+        else:
+            await require_own_image(upd["banner_path"], user["id"])
     if "avatar_path" in upd:
         if upd["avatar_path"] == "":
             upd["avatar_path"] = None
@@ -508,6 +517,74 @@ async def require_own_image(path: str, user_id: str) -> None:
 @api.get("/badges")
 async def list_badges():
     return BADGES
+
+
+class BadgeDefIn(BaseModel):
+    label: str = Field(min_length=2, max_length=24)
+    icon: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9-]+$")
+    color: str = Field(pattern=r"^#[0-9A-Fa-f]{6}$")
+    for_sale: bool = False
+    price_cents: int = Field(default=0, ge=0, le=99999)
+    hidden: bool = False
+
+
+async def reload_badges() -> None:
+    """Rebuild the in-memory badge lists from the database (lists are mutated in place)."""
+    docs = await db.badge_defs.find({}, {"_id": 0}).sort("sort", 1).to_list(500)
+    visible = [d for d in docs if not d.get("hidden")]
+    BADGES[:] = [{k: d[k] for k in ("id", "label", "icon", "color")} for d in visible]
+    STORE_BADGES[:] = [{k: d[k] for k in ("id", "label", "icon", "color")} | {"price": d["price_cents"]} for d in visible if d.get("for_sale") and d.get("price_cents", 0) >= 50]
+    STORE_BY_KEY.clear()
+    STORE_BY_KEY.update({f"badge_{b['id']}": b for b in STORE_BADGES})
+    BADGE_IDS.clear()
+    BADGE_IDS.update(d["id"] for d in docs)
+    BADGE_LABEL.clear()
+    BADGE_LABEL.update({d["id"]: d["label"] for d in docs})
+
+
+async def seed_badge_defs() -> None:
+    store = {b["id"]: b["price"] for b in STORE_BADGES}
+    for i, b in enumerate(list(BADGES)):
+        await db.badge_defs.update_one({"id": b["id"]}, {"$setOnInsert": {
+            **{k: b[k] for k in ("id", "label", "icon", "color")}, "for_sale": b["id"] in store, "price_cents": store.get(b["id"], 0),
+            "hidden": False, "sort": i, "created_at": now_iso()}}, upsert=True)
+    await reload_badges()
+
+
+@api.get("/admin/badges")
+async def admin_badges(user=Depends(current_user)):
+    require_admin(user)
+    return await db.badge_defs.find({}, {"_id": 0}).sort("sort", 1).to_list(500)
+
+
+@api.post("/admin/badges")
+async def admin_create_badge(data: BadgeDefIn, user=Depends(current_user)):
+    require_admin(user)
+    if data.for_sale and data.price_cents < 50:
+        raise HTTPException(400, "Badges for sale cost at least $0.50")
+    bid = re.sub(r"[^a-z0-9]+", "_", data.label.lower()).strip("_")[:24] or "badge"
+    if await db.badge_defs.find_one({"id": bid}):
+        bid = f"{bid}_{uuid.uuid4().hex[:4]}"
+    count = await db.badge_defs.count_documents({})
+    doc = {**data.model_dump(), "id": bid, "sort": count, "created_at": now_iso()}
+    await db.badge_defs.insert_one(doc)
+    await reload_badges()
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/admin/badges/{badge_id}")
+async def admin_update_badge(badge_id: str, data: BadgeDefIn, user=Depends(current_user)):
+    require_admin(user)
+    if data.for_sale and data.price_cents < 50:
+        raise HTTPException(400, "Badges for sale cost at least $0.50")
+    if badge_id == WELCOME_BADGE["id"] and data.hidden:
+        raise HTTPException(400, "The welcome badge can't be hidden")
+    res = await db.badge_defs.update_one({"id": badge_id}, {"$set": {**data.model_dump(), "updated_at": now_iso()}})
+    if not res.matched_count:
+        raise HTTPException(404, "Badge not found")
+    await reload_badges()
+    return await db.badge_defs.find_one({"id": badge_id}, {"_id": 0})
 
 
 @api.get("/users/{user_id}")
@@ -920,7 +997,27 @@ async def list_comments(post_id: str, user=Depends(guest_or_user)):
     docs = await db.comments.find(q, {"_id": 0}).sort("created_at", 1).limit(200).to_list(200)
     ids = list({c["author_id"] for c in docs})
     authors = {a["id"]: a async for a in db.users.find({"id": {"$in": ids}}, CARD_FIELDS)}
-    return await emote_attach([{**c, "author": author_card(authors.get(c["author_id"]), c["author_id"])} for c in docs])
+    liked = {x["comment_id"] async for x in db.comment_likes.find({"user_id": user["id"], "comment_id": {"$in": [c["id"] for c in docs]}}, {"_id": 0, "comment_id": 1})} if user.get("id") else set()
+    return await emote_attach([{**c, "like_count": c.get("like_count", 0), "liked": c["id"] in liked,
+                                "author": author_card(authors.get(c["author_id"]), c["author_id"])} for c in docs])
+
+
+@api.post("/comments/{comment_id}/like")
+async def like_comment(comment_id: str, user=Depends(current_user)):
+    c = await db.comments.find_one({"id": comment_id}, {"_id": 0})
+    if not c:
+        raise HTTPException(404, "Comment not found")
+    try:
+        await db.comment_likes.insert_one({"comment_id": comment_id, "user_id": user["id"], "created_at": now_iso()})
+        await db.comments.update_one({"id": comment_id}, {"$inc": {"like_count": 1}})
+        liked = True
+        await notify(c["author_id"], user["id"], "like", c["post_id"], f"liked your comment: {c['body'][:60]}")
+    except DuplicateKeyError:
+        if (await db.comment_likes.delete_one({"comment_id": comment_id, "user_id": user["id"]})).deleted_count:
+            await db.comments.update_one({"id": comment_id, "like_count": {"$gt": 0}}, {"$inc": {"like_count": -1}})
+        liked = False
+    d = await db.comments.find_one({"id": comment_id}, {"_id": 0, "like_count": 1})
+    return {"liked": liked, "like_count": d.get("like_count", 0)}
 
 
 @api.post("/posts/{post_id}/comments")
@@ -1306,7 +1403,7 @@ async def download(path: str, token: Optional[str] = None, authorization: Option
         decode_token(raw)  # any signed-in user can view shared post media
     elif not (
         await db.posts.find_one({"media_path": path}, {"_id": 1})
-        or await db.users.find_one({"avatar_path": path}, {"_id": 1})
+        or await db.users.find_one({"$or": [{"avatar_path": path}, {"banner_path": path}]}, {"_id": 1})
     ):
         # signed-out visitors (public post links, link previews) may only see post media and profile photos
         raise HTTPException(401, "Not authenticated")
@@ -1341,6 +1438,8 @@ async def download(path: str, token: Optional[str] = None, authorization: Option
 FEEDS = {
     "news": ["https://www.gamespot.com/feeds/mashup/", "https://feeds.feedburner.com/ign/games-all"],
     "esports": ["https://www.dexerto.com/feed/category/esports/", "https://esportsinsider.com/feed"],
+    "general": ["https://feeds.bbci.co.uk/news/rss.xml", "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml",
+                "https://feeds.skynews.com/feeds/rss/world.xml", "https://www.aljazeera.com/xml/rss/all.xml"],
 }
 _news_cache: dict[str, tuple[float, list]] = {}
 MEDIA_NS = "{http://search.yahoo.com/mrss/}"
@@ -1377,7 +1476,7 @@ def parse_feed(xml: bytes, source: str) -> list:
 
 
 @api.get("/external-news")
-async def external_news(topic: Literal["news", "esports"] = "news", user=Depends(optional_user)):
+async def external_news(topic: Literal["news", "esports", "general"] = "news", user=Depends(optional_user)):
     cached = _news_cache.get(topic)
     if cached and time.time() - cached[0] < (900 if cached[1] else 120):
         return cached[1]
@@ -1392,7 +1491,8 @@ async def external_news(topic: Literal["news", "esports"] = "news", user=Depends
             src = re.sub(r"^www\.|^feeds\.", "", httpx.URL(url).host).split(".")[0].upper()
             if "feedburner" in url:
                 src = "IGN"
-            items.extend(parse_feed(r.content, src))
+            src = next((n for k, n in (("bbci", "BBC"), ("nytimes", "NYT"), ("skynews", "SKY NEWS"), ("aljazeera", "AL JAZEERA")) if k in url), src)
+            items.extend(parse_feed(r.content, src)[:15])  # cap per source so every outlet shows up
         except Exception as e:
             logger.warning("feed parse failed %s: %s", url, e)
     items.sort(key=lambda x: x["published_at"], reverse=True)
@@ -1595,6 +1695,26 @@ async def store_badges(user=Depends(optional_user)):
     return [{**b, "lookup_key": f"badge_{b['id']}", "owned": b["id"] in owned} for b in STORE_BADGES]
 
 
+@api.post("/store/badges/{badge_id}/checkout")
+async def badge_checkout(badge_id: str, data: payments.CheckoutRequest, request: Request, user=Depends(current_user)):
+    host = (request.headers.get("x-forwarded-host") or request.url.hostname or "").split(",")[0].split(":")[0].strip()
+    if urlparse(data.origin_url).hostname not in (host, request.url.hostname):
+        raise HTTPException(400, "Invalid origin_url")
+    lookup_key = f"badge_{badge_id}"
+    await _badge_pre_check(user, lookup_key)
+    b = STORE_BY_KEY[lookup_key]
+    payments.stripe_ready()
+    session = await run_in_threadpool(payments.create_checkout_session, dict(
+        line_items=[{"price_data": {"currency": "usd", "unit_amount": b["price"],
+                                    "product_data": {"name": f"{b['label']} badge", "tax_code": "txcd_10000000"}}, "quantity": 1}],
+        mode="payment", success_url=f"{data.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}",
+        cancel_url=f"{data.origin_url}/payment/cancel", metadata={"user_id": user["id"], "lookup_key": lookup_key}))
+    await db.payment_transactions.insert_one({
+        "session_id": session.id, "user_id": user["id"], "lookup_key": lookup_key, "amount_cents": b["price"], "currency": "usd",
+        "status": "initiated", "payment_status": "pending", "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)})
+    return {"checkout_url": session.url, "session_id": session.id}
+
+
 async def _badge_pre_check(user: dict, lookup_key: str) -> None:
     b = STORE_BY_KEY.get(lookup_key)
     if not b:
@@ -1643,6 +1763,7 @@ async def startup():
         await seed()
     except Exception as e:
         logger.error("seed failed: %s", e)
+    await seed_badge_defs()
     await sync_payments_catalog()
     try:
         await db.login_attempts.create_index("at", expireAfterSeconds=int(LOGIN_WINDOW.total_seconds()))
@@ -1653,6 +1774,9 @@ async def startup():
         await db.dm_threads.create_index("id")
         await db.emotes.create_index("shortcode", unique=True, partialFilterExpression={"status": "active"})
         await db.emotes.create_index("id", unique=True)
+        await db.comment_likes.create_index([("comment_id", 1), ("user_id", 1)], unique=True)
+        await db.badge_defs.create_index("id", unique=True)
+        await db.payment_transactions.create_index("session_id")
         await db.emotes.create_index([("pack_id", 1), ("status", 1)])
         await db.emote_packs.create_index("id", unique=True)
         await db.emote_packs.create_index([("status", 1), ("sales_count", -1)])

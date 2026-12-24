@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@/src/components/Icon";
 
-import { api, User } from "@/src/api";
+import { api, mediaUrl, User } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { fonts, images, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
@@ -118,7 +118,7 @@ export default function Profile() {
   const header = u ? (
     <View>
       <View style={[styles.banner, { paddingTop: insets.top }]}>
-        <Image source={{ uri: images.esportsHero }} style={styles.fill} contentFit="cover" transition={400} />
+        <Image source={{ uri: u.banner_path ? mediaUrl(u.banner_path) : images.esportsHero }} style={styles.fill} contentFit="cover" transition={400} testID="profile-banner" />
         <LinearGradient colors={[colors.scrimClear, colors.surface]} style={styles.fill} />
         <PressableScale testID="profile-back-button" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} style={[styles.back, { top: insets.top + spacing.xs }]}>
           <Ionicons name="chevron-back" size={22} color={colors.onSurface} />

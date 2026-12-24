@@ -19,3 +19,8 @@ export const BADGES: BadgeDef[] = [
 export const STORE_BADGE_IDS = ["legend", "clutch_king", "neon_crown"];
 
 export const getBadge = (id?: string | null) => (id ? BADGES.find((b) => b.id === id) : undefined);
+
+// Admins can edit badges: replace the built-in list with the server's (mutated in place so imports stay valid).
+export function setBadges(list: BadgeDef[]) {
+  if (list?.length) BADGES.splice(0, BADGES.length, ...list);
+}

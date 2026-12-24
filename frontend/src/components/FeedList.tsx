@@ -1,16 +1,18 @@
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, FlatList, RefreshControl, Text, View, ViewToken } from "react-native";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
-import { api, Post } from "@/src/api";
+import { api, NewsItem, Post } from "@/src/api";
 import { VisibleContext } from "@/src/visibility";
 import { fonts, spacing, useTheme } from "@/src/theme";
 import { PostCard } from "@/src/components/PostCard";
 import { Button, EmptyState, SkeletonCard } from "@/src/components/ui";
 import { AdSlot } from "@/src/components/AdSlot";
+import { NewsCard } from "@/src/components/NewsCard";
 
 const PAGE = 20;
 const AD_EVERY = 5; // a sponsored card after every 5 posts
+const NEWS_EVERY = 6; // a news headline after the 3rd post of every 6
 
 type Props = {
   params: Record<string, string>;
@@ -23,6 +25,9 @@ type Props = {
 };
 
 export function FeedList({ params, header, empty, variant = "feed", bottomPad, testID, ads = false }: Props) {
+  // Home feed also mixes in general headlines from outside news sources.
+  const news = useQuery({ queryKey: ["external-news", "general"], queryFn: () => api<NewsItem[]>("/external-news?topic=general"), enabled: ads, staleTime: 10 * 60000 });
+  const newsAt = (index: number) => (ads && (index + 1) % NEWS_EVERY === 3 ? news.data?.[Math.floor(index / NEWS_EVERY) % (news.data?.length || 1)] : undefined);
   const { colors } = useTheme();
   const qs = new URLSearchParams(params).toString();
   const q = useInfiniteQuery({
@@ -49,6 +54,7 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
       renderItem={({ item, index }) => (
         <>
           <PostCard post={item} index={index} variant={variant} />
+          {newsAt(index) ? <NewsCard item={newsAt(index)!} testID={`feed-news-${index}`} /> : null}
           {ads && (index + 1) % AD_EVERY === 0 && index < posts.length - 1 ? <AdSlot placement="feed" testID={`feed-ad-${index}`} /> : null}
         </>
       )}

@@ -18,7 +18,7 @@ function BadgeCard({ b }: { b: StoreBadge }) {
   const buy = async () => {
     setBusy(true);
     try {
-      const r = await api<{ checkout_url: string }>("/payments/checkout", { method: "POST", body: { lookup_key: b.lookup_key, origin_url: window.location.origin } });
+      const r = await api<{ checkout_url: string }>(`/store/badges/${b.id}/checkout`, { method: "POST", body: { lookup_key: b.lookup_key, origin_url: window.location.origin } });
       window.location.href = r.checkout_url;
     } catch (e: any) {
       toast(e.message, { type: "error" });

@@ -25,7 +25,7 @@ function loadAdSense() {
 // Badge buyers browse ad-free.
 export function useShowAds(placement: keyof typeof SLOTS) {
   const { user } = useAuth();
-  const adFree = !!user?.badges?.some((b) => STORE_BADGE_IDS.includes(b));
+  const adFree = !!user?.ad_free || !!user?.badges?.some((b) => STORE_BADGE_IDS.includes(b));
   return Platform.OS === "web" && !!CLIENT && !!SLOTS[placement] && !adFree;
 }
 

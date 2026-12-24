@@ -5,12 +5,13 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { api, User } from "@/src/api";
+import { api, mediaUrl, User } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { GAMES, PLATFORMS } from "@/src/games";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
 import { Avatar, Button, Chip, StackHeader } from "@/src/components/ui";
+import { Image } from "expo-image";
 import { ColorPicker } from "@/src/components/ColorPicker";
 import { UsernameEditor } from "@/src/components/UsernameEditor";
 import { BadgePill } from "@/src/components/Badge";
@@ -32,6 +33,19 @@ export default function EditProfile() {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [badge, setBadge] = useState<string | null>(user?.featured_badge ?? null);
   const owned = user?.badges ?? [];
+  const [banner, setBanner] = useState<string | null>(user?.banner_path ?? null);
+  const [bannerBusy, setBannerBusy] = useState(false);
+  const pickBanner = async () => {
+    setBannerBusy(true);
+    try {
+      const path = await pickAndUploadSquareImage(toast, "Allow photo access to set a banner", [3, 1]);
+      if (path) setBanner(path);
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+    } finally {
+      setBannerBusy(false);
+    }
+  };
   const [color, setColor] = useState<string | null>(user?.avatar_color ?? null);
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -41,6 +55,7 @@ export default function EditProfile() {
     setGames(user.games ?? []);
     setPlatforms(user.platforms ?? []);
     setPhoto(user.avatar_path ?? null);
+    setBanner(user.banner_path ?? null);
     setBadge(user.featured_badge ?? null);
     setColor(user.avatar_color);
   }, [user]);
@@ -61,7 +76,7 @@ export default function EditProfile() {
   const save = async () => {
     setBusy(true);
     try {
-      const u = await api<User>("/users/me", { method: "PUT", body: { bio, games, platforms, avatar_path: photo ?? "", featured_badge: badge ?? "", avatar_color: color ?? undefined } });
+      const u = await api<User>("/users/me", { method: "PUT", body: { bio, games, platforms, avatar_path: photo ?? "", banner_path: banner ?? "", featured_badge: badge ?? "", avatar_color: color ?? undefined } });
       setUser(u);
       qc.invalidateQueries({ queryKey: ["user"] });
       qc.invalidateQueries({ queryKey: ["posts"] });
@@ -88,6 +103,14 @@ export default function EditProfile() {
             {photo ? <Button testID="edit-photo-remove" small variant="ghost" icon="trash-outline" label="Use letters instead" onPress={() => setPhoto(null)} /> : null}
           </View>
           {photoBusy ? <ActivityIndicator color={colors.brandPrimary} /> : null}
+        </View>
+        <Text style={styles.label}>PROFILE BANNER</Text>
+        <View style={{ height: 110, borderRadius: 12, overflow: "hidden", backgroundColor: colors.surfaceTertiary }} testID="edit-banner-preview">
+          {banner ? <Image source={{ uri: mediaUrl(banner) }} style={{ width: "100%", height: "100%" }} contentFit="cover" /> : null}
+        </View>
+        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+          <Button testID="edit-banner-button" small variant="secondary" icon="image-outline" label={banner ? "Change banner" : "Upload banner"} loading={bannerBusy} onPress={pickBanner} />
+          {banner ? <Button testID="edit-banner-remove" small variant="ghost" icon="trash-outline" label="Remove" onPress={() => setBanner(null)} /> : null}
         </View>
         <Text style={styles.label}>YOUR COLOR</Text>
         <ColorPicker testID="edit-color" value={color} onChange={setColor} />

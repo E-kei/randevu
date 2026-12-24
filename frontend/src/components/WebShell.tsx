@@ -44,6 +44,7 @@ function Sidebar() {
     { key: "help", label: "Help Hub", icon: "help-buoy", href: "/help", match: (p) => p === "/help" },
     { key: "emotes", label: "Emotes", icon: "happy", href: "/emotes", match: (p) => p.startsWith("/emotes") || p.startsWith("/storefront/") },
     ...(user && (user.creator_status === "approved" || user.role === "admin") ? [{ key: "creator", label: "Creator Studio", icon: "color-palette", href: "/creator", match: (p: string) => p.startsWith("/creator") }] : []),
+    ...(user?.role === "admin" ? [{ key: "admin-badges", label: "Manage Badges", icon: "ribbon", href: "/admin-badges", match: (p: string) => p === "/admin-badges" }] : []),
     ...(user?.role === "admin" ? [{ key: "creator-apps", label: "Creator Apps", icon: "shield-checkmark", href: "/admin-creators", match: (p: string) => p === "/admin-creators" }] : []),
     { key: "store", label: "Badge Store", icon: "diamond", href: "/store", match: (p) => p === "/store" },
     { key: "activity", label: "Activity", icon: "notifications", href: "/activity", match: (p) => p === "/activity", authOnly: true, badge: unread.data?.count },

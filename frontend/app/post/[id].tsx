@@ -21,6 +21,29 @@ import { TypewriterText } from "@/src/components/TypewriterText";
 import { ModerationSheet } from "@/src/components/Sheet";
 import { EditPostPanel } from "@/src/components/EditPostPanel";
 
+function CommentLike({ c }: { c: Comment }) {
+  const { colors } = useTheme();
+  const toast = useToast();
+  const [state, setState] = useState({ liked: !!c.liked, count: c.like_count ?? 0 });
+  const toggle = async () => {
+    const prev = state;
+    setState({ liked: !prev.liked, count: prev.count + (prev.liked ? -1 : 1) });
+    try {
+      const r = await api<{ liked: boolean; like_count: number }>(`/comments/${c.id}/like`, { method: "POST" });
+      setState({ liked: r.liked, count: r.like_count });
+    } catch (e: any) {
+      setState(prev);
+      toast(e.message, { type: "error" });
+    }
+  };
+  return (
+    <Pressable testID={`comment-like-${c.id}`} onPress={toggle} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 3, minHeight: 32, minWidth: 32, justifyContent: "center" }}>
+      <Ionicons name={state.liked ? "heart" : "heart-outline"} size={16} color={state.liked ? colors.error : colors.muted} />
+      {state.count ? <Text style={{ fontSize: 12, color: colors.muted }} testID={`comment-like-count-${c.id}`}>{state.count}</Text> : null}
+    </Pressable>
+  );
+}
+
 export default function PostDetail() {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -157,6 +180,7 @@ export default function PostDetail() {
                   </Text>
                   {hasEmotes(item.emote_urls) ? <EmoteText text={item.body} urls={item.emote_urls} style={styles.cBody} /> : <TypewriterText id={item.id} text={item.body} style={styles.cBody} />}
                 </View>
+                <CommentLike c={item} />
                 {canDeleteComment(item) ? (
                   <Pressable testID={`comment-delete-${item.id}`} onPress={() => removeComment(item)} style={styles.cAction} hitSlop={6}>
                     <Ionicons name="trash-outline" size={16} color={colors.error} />

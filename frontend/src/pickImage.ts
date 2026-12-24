@@ -7,7 +7,7 @@ import { uploadForm } from "@/src/utils/upload";
 type Toast = (msg: string, opts?: any) => void;
 
 // Ask for photo access, let the user pick + crop a square image, upload it. Returns the stored path.
-export async function pickAndUploadSquareImage(toast: Toast, why: string): Promise<string | null> {
+export async function pickAndUploadSquareImage(toast: Toast, why: string, aspect: [number, number] = [1, 1]): Promise<string | null> {
   const perm = await ImagePicker.getMediaLibraryPermissionsAsync();
   if (!perm.granted) {
     if (!perm.canAskAgain) {
@@ -20,7 +20,7 @@ export async function pickAndUploadSquareImage(toast: Toast, why: string): Promi
       return null;
     }
   }
-  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.7 });
+  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect, quality: 0.8 });
   if (res.canceled || !res.assets?.[0]) return null;
   const a = res.assets[0];
   const r = await uploadForm(`${BACKEND_URL}/api/upload`, {
