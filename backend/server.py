@@ -41,6 +41,7 @@ from email_service import send_email, code_email_html  # noqa: E402  (needs env 
 import moderation  # noqa: E402
 import payments  # noqa: E402
 import og_images  # noqa: E402
+import creator_hub  # noqa: E402
 import emotes  # noqa: E402
 
 mongo_url = os.environ['MONGO_URL']
@@ -1441,6 +1442,7 @@ async def download(path: str, token: Optional[str] = None, authorization: Option
     elif not (
         await db.posts.find_one({"media_path": path}, {"_id": 1})
         or await db.users.find_one({"$or": [{"avatar_path": path}, {"banner_path": path}]}, {"_id": 1})
+        or await creator_public_image(path)
     ):
         # signed-out visitors (public post links, link previews) may only see post media and profile photos
         raise HTTPException(401, "Not authenticated")
@@ -2025,9 +2027,15 @@ emotes_router, emote_resolve, emote_attach, _fulfil_emote_pack = emotes.make_rou
     db, current_user, author_card, CARD_FIELDS, put_object, get_object, notify, require_admin, APP_NAME)
 
 
+creator_hub_router, _fulfil_listing, creator_public_image, creator_hub_indexes = creator_hub.make_router(
+    db, current_user, optional_user, author_card, CARD_FIELDS, put_object, get_object, notify, serialize_posts, APP_NAME)
+
+
 async def _fulfil(tx: dict) -> None:
     if tx["lookup_key"].startswith("emote_pack:"):
         await _fulfil_emote_pack(tx)
+    elif tx["lookup_key"].startswith("listing:"):
+        await _fulfil_listing(tx)
     else:
         await _grant_badge(tx["user_id"], tx["lookup_key"], tx)
 
@@ -2041,6 +2049,7 @@ payments_router, sync_payments_catalog = payments.make_router(db, current_user, 
 app.include_router(api)
 app.include_router(payments_router)
 app.include_router(emotes_router)
+app.include_router(creator_hub_router)
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -2067,6 +2076,7 @@ async def startup():
         await db.badge_defs.create_index("id", unique=True)
         await db.payment_transactions.create_index("session_id")
         await db.badge_subscriptions.create_index("sub_id", unique=True)
+        await creator_hub_indexes()
         await db.badge_subscriptions.create_index([("user_id", 1), ("badge_id", 1)])
         await db.payment_transactions.create_index([("user_id", 1), ("lookup_key", 1), ("created_at", -1)])
         await db.emotes.create_index([("pack_id", 1), ("status", 1)])

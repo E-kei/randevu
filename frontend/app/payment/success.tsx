@@ -54,10 +54,13 @@ export default function PaymentSuccess() {
     qc.invalidateQueries({ queryKey: ["emote-library"] });
     qc.invalidateQueries({ queryKey: ["emote-pack"] });
     qc.invalidateQueries({ queryKey: ["user"] });
+    qc.invalidateQueries({ queryKey: ["listing"] });
+    qc.invalidateQueries({ queryKey: ["my-orders"] });
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const packId = badgeId?.startsWith("emote_pack:") ? badgeId.slice("emote_pack:".length) : null;
-  const b = packId ? null : getBadge(badgeId?.replace(/^badge_/, "") ?? null);
+  const listingId = badgeId?.startsWith("listing:") ? badgeId.slice("listing:".length) : null;
+  const b = packId || listingId ? null : getBadge(badgeId?.replace(/^badge_/, "") ?? null);
   return (
     <View style={styles.root}>
       <StackHeader title="Payment" />
@@ -70,9 +73,11 @@ export default function PaymentSuccess() {
         ) : state === "paid" ? (
           <>
             <Ionicons name={(b?.icon ?? "checkmark-circle") as any} size={64} color={b?.color ?? colors.brandPrimary} />
-            <Text style={styles.title} testID="payment-success-title">{packId ? "Emote pack unlocked!" : b ? `${b.label} unlocked!` : "Payment complete"}</Text>
-            <Text style={styles.text}>{packId ? "It's yours forever. Tap the smiley in any post, comment or chat to use it." : "Your monthly subscription is active and you're ad-free. Pick it in Edit profile to show it beside your name."}</Text>
-            {packId ? (
+            <Text style={styles.title} testID="payment-success-title">{packId ? "Emote pack unlocked!" : listingId ? "Order confirmed!" : b ? `${b.label} unlocked!` : "Payment complete"}</Text>
+            <Text style={styles.text}>{packId ? "It's yours forever. Tap the smiley in any post, comment or chat to use it." : listingId ? "Thanks for supporting a Randevu creator. Your download, booking details or shipping info are on the listing page." : "Your monthly subscription is active and you're ad-free. Pick it in Edit profile to show it beside your name."}</Text>
+            {listingId ? (
+              <Button testID="payment-open-listing" label="Go to my purchase" onPress={() => router.replace(`/listing/${listingId}` as any)} />
+            ) : packId ? (
               <Button testID="payment-open-pack" label="See my emotes" onPress={() => router.replace(`/emotes/pack/${packId}` as any)} />
             ) : (
               <Button testID="payment-edit-profile" label="Show it off" onPress={() => router.replace("/edit-profile")} />

@@ -11,6 +11,7 @@ import { Ionicons } from "@/src/components/Icon";
 
 import { api, mediaUrl, profileShareUrl, User } from "@/src/api";
 import { useShareLink } from "@/src/sharePost";
+import { CreatorShowcase } from "@/src/components/CreatorShowcase";
 import { useAuth } from "@/src/auth";
 import { fonts, images, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
@@ -197,6 +198,7 @@ export default function Profile() {
             ))}
           </View>
         )}
+        {u.badges.includes("creator") ? <CreatorShowcase userId={u.id} isMe={isMe} /> : null}
         <View style={{ marginTop: spacing.lg, marginBottom: spacing.md }}>
           <Segmented
             testID="profile-tabs"
