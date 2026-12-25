@@ -1714,7 +1714,6 @@ async def dm_send(thread_id: str, data: MessageIn, user=Depends(current_user)):
 
 
 # ---------------- Post permalinks (link previews) ----------------
-DEFAULT_OG_IMAGE = "https://images.unsplash.com/photo-1715279240000-9a50953e327d?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200"
 YT_RE = re.compile(r"(?:youtube\.com/(?:watch\?v=|shorts/|embed/)|youtu\.be/)([A-Za-z0-9_-]{6,})")
 
 
@@ -1735,7 +1734,7 @@ async def post_permalink(post_id: str, request: Request):
     target = f"{origin}/post/{post_id}"
     title = (d.get("title") or "").strip() or f"@{author['username']} on Randevu"
     desc = re.sub(r"\s+", " ", (d.get("body") or "").strip())[:200] or f"A post by @{author['username']} on Randevu, the gamer community."
-    image = DEFAULT_OG_IMAGE
+    image = f"{origin}/og-image.jpg"
     if d.get("media_path") and d.get("media_type") == "image":
         image = f"{origin}/api/files/{d['media_path']}"
     elif d.get("video_url") and (m := YT_RE.search(d["video_url"])):

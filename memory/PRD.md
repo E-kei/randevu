@@ -15,6 +15,10 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 15
+- Global OG/Twitter meta in public/index.html (+html.tsx mirror): title Randevu, brand description, og:image https://www.randevu.host/og-image.jpg (1200x630, public/og-image.jpg), summary_large_image
+- Post permalinks /api/p/{id} keep dynamic per-post OG; fallback image now the branded og-image.jpg
+
 ## Dec 2026 — iteration 14
 - /api/news-feed now mainly gaming + esports news (2 of every 3 headlines); picked topics fill every 3rd slot; no picks = gaming/esports only
 - HOT tags + trending inserts now on both Newest and For You
