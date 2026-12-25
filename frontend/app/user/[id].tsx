@@ -9,7 +9,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Ionicons } from "@/src/components/Icon";
 
-import { api, mediaUrl, User } from "@/src/api";
+import { api, mediaUrl, profileShareUrl, User } from "@/src/api";
+import { useShareLink } from "@/src/sharePost";
 import { useAuth } from "@/src/auth";
 import { fonts, images, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
@@ -86,6 +87,8 @@ export default function Profile() {
     }
   };
 
+  const shareLink = useShareLink();
+  const shareProfile = () => u && shareLink(profileShareUrl(u.id), `@${u.username} on Randevu`, "Profile link copied");
   const message = async () => {
     setDmBusy(true);
     try {
@@ -149,6 +152,7 @@ export default function Profile() {
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
               <Button testID="profile-edit-button" small variant="ghost" label="Edit" icon="create-outline" onPress={() => router.push("/edit-profile")} />
               <Button testID="profile-settings-button" small variant="ghost" label="" icon="settings-outline" onPress={() => router.push("/settings")} />
+              <Button testID="profile-share-button" small variant="ghost" label="" icon="share-social-outline" onPress={shareProfile} />
             </View>
           ) : u.is_blocked ? (
             <Button testID="profile-unblock-button" small variant="ghost" label="Unblock" icon="ban-outline" onPress={unblock} />
@@ -156,6 +160,7 @@ export default function Profile() {
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
               <Button testID="profile-follow-button" small variant={u.is_following ? "ghost" : "primary"} label={u.is_following ? "Following" : "Follow"} loading={busy} onPress={follow} />
               <Button testID="profile-message-button" small variant="ghost" label="Message" icon="mail-outline" loading={dmBusy} onPress={message} />
+              <Button testID="profile-share-button" small variant="ghost" label="" icon="share-social-outline" onPress={shareProfile} />
               <Button testID="profile-more-button" small variant="ghost" label="" icon="ellipsis-horizontal" onPress={() => setModTarget({ type: "user", id: u.id, userId: u.id, username: u.username })} />
             </View>
           )}

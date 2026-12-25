@@ -1,11 +1,11 @@
 import React, { useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
 import { Ionicons } from "@/src/components/Icon";
 
-import { api, Post } from "@/src/api";
+import { api, Post, requireLogin } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { useToast } from "@/src/toast";
@@ -20,11 +20,11 @@ export default function Invite() {
   const { user, loading } = useAuth();
   const { code } = useLocalSearchParams<{ code: string }>();
   const [busy, setBusy] = useState(false);
-  const q = useQuery({ queryKey: ["invite", code], queryFn: () => api<Post>(`/invites/${code}`), enabled: !!user });
+  const q = useQuery({ queryKey: ["invite", code, user?.id ?? ""], queryFn: () => api<Post>(`/invites/${code}`), enabled: !loading });
 
-  if (!loading && !user) return <Redirect href="/login" />;
-
+  // Visitors can see the invite; joining asks them to sign in and brings them back here.
   const join = async () => {
+    if (!requireLogin()) return;
     setBusy(true);
     try {
       await api<Post>(`/invites/${code}/join`, { method: "POST" });
@@ -68,7 +68,7 @@ export default function Invite() {
             </Text>
             <View style={styles.leader}>
               <Avatar name={p.author.username} color={p.author.avatar_color} photo={p.author.avatar_path} size={28} />
-              <Text style={styles.sub}>@{p.author.username} invited you</Text>
+              <Text style={styles.sub}>@{p.author.username} {user ? "invited you" : "is looking for players"}</Text>
             </View>
             <View style={styles.tags}>
               <Tag label={p.lfg!.platform.toUpperCase()} icon="game-controller" />
@@ -78,7 +78,7 @@ export default function Invite() {
             {member ? (
               <Button testID="invite-open-chat" label="Open squad chat" icon="chatbubbles" onPress={() => router.replace(`/squad/${p.id}`)} />
             ) : (
-              <Button testID="invite-join-button" label={p.lfg!.joined_count >= p.lfg!.slots ? "Squad is full" : "Join squad"} disabled={p.lfg!.joined_count >= p.lfg!.slots} loading={busy} onPress={join} />
+              <Button testID="invite-join-button" label={p.lfg!.joined_count >= p.lfg!.slots ? "Squad is full" : user ? "Join squad" : "Sign in to join"} disabled={p.lfg!.joined_count >= p.lfg!.slots} loading={busy} onPress={join} />
             )}
           </Animated.View>
         )}

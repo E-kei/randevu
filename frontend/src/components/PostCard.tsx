@@ -3,13 +3,11 @@ import { EmoteText, hasEmotes } from "@/src/components/EmoteText";
 import { Platform, Pressable, Share, Text, View } from "react-native";
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSequence, withSpring } from "react-native-reanimated";
 import { useRouter } from "expo-router";
-import * as Linking from "expo-linking";
-import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { formatDistanceToNowStrict } from "date-fns";
 import { Ionicons } from "@/src/components/Icon";
 
-import { api, Lfg, Post, requireLogin } from "@/src/api";
+import { api, inviteShareUrl, Lfg, Post, requireLogin } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { CATEGORY_META } from "@/src/games";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
@@ -25,7 +23,7 @@ import { SquadLogo } from "@/src/components/SquadLogo";
 import { useIsVisible } from "@/src/visibility";
 import { LatestComment, QuickReply } from "@/src/components/QuickReply";
 import { ModerationSheet } from "@/src/components/Sheet";
-import { useSharePost } from "@/src/sharePost";
+import { useSharePost, useShareLink } from "@/src/sharePost";
 import { HotTag } from "@/src/components/HotTag";
 
 export const ago = (iso: string) => formatDistanceToNowStrict(new Date(iso), { addSuffix: false }).replace(/ (\w)\w*$/, "$1");
@@ -77,18 +75,12 @@ export function LfgBlock({ post, isAuthor }: { post: Post; isAuthor: boolean }) 
   useEffect(() => setLfg(post.lfg!), [post.lfg]);
   const full = lfg.joined_count >= lfg.slots;
   const [inviting, setInviting] = useState(false);
+  const shareLink = useShareLink();
   const invite = async () => {
     setInviting(true);
     try {
       const { code } = await api<{ code: string }>(`/squads/${post.id}/invite`, { method: "POST" });
-      const url = Linking.createURL(`/invite/${code}`);
-      const message = `Join my ${post.game} squad on Randevu: "${post.title || "Squad"}"\n${url}\nInvite code: ${code}`;
-      if (Platform.OS === "web" && !(globalThis as any).navigator?.share) {
-        await Clipboard.setStringAsync(message);
-        toast("Invite link copied. Paste it to your friends!", { type: "success" });
-      } else {
-        await Share.share({ message });
-      }
+      await shareLink(inviteShareUrl(code), `Join my ${post.game} squad on Randevu`, "Invite link copied. Paste it to your friends!");
     } catch (e: any) {
       if (e?.message) toast(e.message, { type: "error" });
     } finally {

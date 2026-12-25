@@ -14,7 +14,7 @@ export function useLayout() {
 
 // Screens a signed-out visitor may browse; everything else (inbox, settings, posting, buying) requires sign-in.
 export const PUBLIC_PATHS = ["/", "/forum", "/clips", "/arena", "/search", "/squads", "/lfg", "/help", "/store", "/login", "/forgot-password"];
-const PUBLIC_PREFIXES = ["/post/", "/user/", "/game/"];
+const PUBLIC_PREFIXES = ["/post/", "/user/", "/game/", "/invite/"];
 export const isAuthOnlyPath = (p: string) => !PUBLIC_PATHS.includes(p) && !PUBLIC_PREFIXES.some((x) => p.startsWith(x));
 
 // Screens that render full-bleed (no sidebar) on desktop.

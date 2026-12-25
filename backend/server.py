@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import List, Optional, Literal
 
 import bcrypt
+import hashlib
 import httpx
 import stripe
 import jwt
@@ -39,6 +40,7 @@ load_dotenv(ROOT_DIR / '.env')
 from email_service import send_email, code_email_html  # noqa: E402  (needs env loaded)
 import moderation  # noqa: E402
 import payments  # noqa: E402
+import og_images  # noqa: E402
 import emotes  # noqa: E402
 
 mongo_url = os.environ['MONGO_URL']
@@ -1324,7 +1326,7 @@ async def create_invite(post_id: str, user=Depends(current_user)):
 
 
 @api.get("/invites/{code}")
-async def get_invite(code: str, user=Depends(current_user)):
+async def get_invite(code: str, user=Depends(optional_user)):
     d = await db.posts.find_one({"lfg.invite_code": code}, {"_id": 0})
     if not d:
         raise HTTPException(404, "This invite link is invalid or expired")
@@ -1739,23 +1741,134 @@ async def post_permalink(post_id: str, request: Request):
         image = f"{origin}/api/files/{d['media_path']}"
     elif d.get("video_url") and (m := YT_RE.search(d["video_url"])):
         image = f"https://i.ytimg.com/vi/{m.group(1)}/hqdefault.jpg"
+    return share_page(title, desc, image, target, "article", "post")
+
+
+def share_page(title: str, desc: str, image: str, target: str, og_type: str, what: str, image_size: bool = False) -> HTMLResponse:
+    """Tiny HTML page: link-preview bots read the Open Graph tags, people are sent on to the app."""
     e = lambda v: html_escape(v, quote=True)  # noqa: E731
     js_target = json.dumps(target).replace("<", "\\u003c")
+    size = '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:type" content="image/jpeg">' if image_size else ""
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>{e(title)} · Randevu</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="{e(desc)}">
 <link rel="canonical" href="{e(target)}">
-<meta property="og:type" content="article"><meta property="og:site_name" content="Randevu">
+<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="Randevu">
 <meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}">
-<meta property="og:image" content="{e(image)}"><meta property="og:url" content="{e(target)}">
+<meta property="og:image" content="{e(image)}"><meta property="og:image:secure_url" content="{e(image)}">{size}<meta property="og:url" content="{e(target)}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{e(title)}">
 <meta name="twitter:description" content="{e(desc)}"><meta name="twitter:image" content="{e(image)}">
+<meta name="theme-color" content="#D4FF00">
 <meta http-equiv="refresh" content="0;url={e(target)}">
 </head><body style="background:#0A0B0F;color:#F3F4F6;font-family:sans-serif">
-<p>Opening post… <a href="{e(target)}" style="color:#D4FF00">Continue to Randevu</a></p>
+<p>Opening {what}… <a href="{e(target)}" style="color:#D4FF00">Continue to Randevu</a></p>
 <script>location.replace({js_target})</script></body></html>"""
     return HTMLResponse(html, headers={"Cache-Control": "public, max-age=300"})
+
+
+async def _object_bytes(path: Optional[str]) -> Optional[bytes]:
+    if not path:
+        return None
+    try:
+        data, _ = await run_in_threadpool(get_object, path)
+        return data
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _og_version(*parts) -> str:
+    return hashlib.sha1("|".join(str(p) for p in parts).encode()).hexdigest()[:10]
+
+
+_og_cache: dict = {}
+
+
+def _og_cached(key: str, make) -> bytes:
+    if key not in _og_cache:
+        if len(_og_cache) > 300:
+            _og_cache.clear()
+        _og_cache[key] = make()
+    return _og_cache[key]
+
+
+async def _profile_card(user_id: str):
+    u = await db.users.find_one({"id": user_id, "deleted": {"$ne": True}}, {"_id": 0})
+    if not u:
+        return None, None
+    badge = await db.badge_defs.find_one({"id": u.get("featured_badge")}, {"_id": 0, "label": 1, "color": 1}) if u.get("featured_badge") else None
+    followers = await db.follows.count_documents({"following_id": u["id"]})
+    posts = await db.posts.count_documents({"author_id": u["id"]})
+    ver = _og_version(u["username"], u.get("bio"), u.get("avatar_color"), u.get("avatar_path"), u.get("banner_path"), badge, followers, posts)
+    return u, {"badge": badge, "followers": followers, "posts": posts, "ver": ver}
+
+
+@api.get("/og/user/{user_id}.jpg")
+async def og_user_image(user_id: str):
+    u, info = await _profile_card(user_id)
+    if not u:
+        raise HTTPException(404, "Player not found")
+    key = f"u:{user_id}:{info['ver']}"
+    if key not in _og_cache:
+        avatar, banner = await _object_bytes(u.get("avatar_path")), await _object_bytes(u.get("banner_path"))
+        await run_in_threadpool(_og_cached, key, lambda: og_images.render_profile(
+            u["username"], u.get("bio") or "", u.get("avatar_color") or AVATAR_COLORS[0], avatar, banner, info["badge"], info["followers"], info["posts"]))
+    return Response(_og_cache[key], media_type="image/jpeg", headers={"Cache-Control": "public, max-age=600"})
+
+
+@api.get("/u/{user_id}", response_class=HTMLResponse)
+async def profile_permalink(user_id: str, request: Request):
+    """Shareable profile URL with a preview card showing banner, avatar and featured badge."""
+    origin = public_origin(request)
+    u, info = await _profile_card(user_id)
+    if not u:
+        return HTMLResponse(f'<!doctype html><meta http-equiv="refresh" content="0;url={origin}/">', status_code=404)
+    badge = f" · {info['badge']['label']}" if info["badge"] else ""
+    title = f"@{u['username']}{badge} on Randevu"
+    desc = re.sub(r"\s+", " ", (u.get("bio") or "").strip())[:200] or f"Follow @{u['username']} on Randevu: {info['followers']} followers, {info['posts']} posts."
+    return share_page(title, desc, f"{origin}/api/og/user/{user_id}.jpg?v={info['ver']}", f"{origin}/user/{user_id}", "profile", "profile", True)
+
+
+async def _squad_card(code: str):
+    d = await db.posts.find_one({"lfg.invite_code": code}, {"_id": 0})
+    if not d:
+        return None, None
+    leader = await db.users.find_one({"id": d["author_id"]}, {"_id": 0, "username": 1}) or {"username": "player"}
+    lfg = d["lfg"]
+    joined = len(lfg.get("joined", []))
+    info = {"leader": leader["username"], "joined": joined, "slots": int(lfg.get("slots") or 0)}
+    info["ver"] = _og_version(d.get("title"), d.get("game"), lfg.get("platform"), lfg.get("rank"), lfg.get("mic"), info["slots"], joined, d.get("squad_logo_path"), leader["username"])
+    return d, info
+
+
+@api.get("/og/squad/{code}.jpg")
+async def og_squad_image(code: str):
+    d, info = await _squad_card(code)
+    if not d:
+        raise HTTPException(404, "Invite not found")
+    key = f"s:{code}:{info['ver']}"
+    if key not in _og_cache:
+        lfg = d["lfg"]
+        logo = await _object_bytes(d.get("squad_logo_path"))
+        await run_in_threadpool(_og_cached, key, lambda: og_images.render_squad(
+            d.get("title") or "", d.get("game") or "", info["leader"], lfg.get("platform") or "", lfg.get("rank") or "", bool(lfg.get("mic")),
+            info["slots"], info["joined"], logo))
+    return Response(_og_cache[key], media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300"})
+
+
+@api.get("/i/{code}", response_class=HTMLResponse)
+async def invite_permalink(code: str, request: Request):
+    """Shareable squad invite: preview shows the game, open slots and a Join button."""
+    origin = public_origin(request)
+    d, info = await _squad_card(code)
+    if not d:
+        return HTMLResponse(f'<!doctype html><meta http-equiv="refresh" content="0;url={origin}/">', status_code=404)
+    open_slots = max(info["slots"] - info["joined"], 0)
+    game = d.get("game") or "a game"
+    title = f"Join my {game} squad on Randevu" if open_slots else f"{game} squad on Randevu (full)"
+    slots_txt = f"{open_slots} open slot{'s' if open_slots != 1 else ''}" if open_slots else "Squad is full"
+    desc = f"{d.get('title') or 'Looking for players'} · {slots_txt} · Led by @{info['leader']}. Tap to join."
+    return share_page(title, desc, f"{origin}/api/og/squad/{code}.jpg?v={info['ver']}", f"{origin}/invite/{code}", "website", "invite", True)
 
 
 # ---------------- Pro Badge Store ----------------

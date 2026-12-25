@@ -38,3 +38,30 @@ export function useSharePost() {
   );
   return { share, copy };
 }
+
+// Share any Randevu link (profiles, squad invites): native share sheet when available, else copy.
+export function useShareLink() {
+  const toast = useToast();
+  return useCallback(
+    async (url: string, title: string, copied = "Link copied") => {
+      const nav = (globalThis as any).navigator;
+      try {
+        if (Platform.OS !== "web") await Share.share(Platform.OS === "ios" ? { url } : { message: url });
+        else if (nav?.share) await nav.share({ url, title });
+        else {
+          await Clipboard.setStringAsync(url);
+          toast(copied, { type: "success" });
+        }
+      } catch (e: any) {
+        if (e?.name === "AbortError") return;
+        try {
+          await Clipboard.setStringAsync(url);
+          toast(copied, { type: "success" });
+        } catch {
+          toast("Couldn't share the link", { type: "error" });
+        }
+      }
+    },
+    [toast],
+  );
+}

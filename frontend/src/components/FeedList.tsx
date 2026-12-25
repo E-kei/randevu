@@ -2,6 +2,8 @@ import React, { useRef, useState } from "react";
 import { ActivityIndicator, FlatList, RefreshControl, Text, View, ViewToken } from "react-native";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/src/auth";
+import { usePullToRefresh } from "@/src/usePullToRefresh";
+import { PullIndicator } from "@/src/components/PullIndicator";
 
 import { api, NewsItem, Post } from "@/src/api";
 import { VisibleContext } from "@/src/visibility";
@@ -57,10 +59,16 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
     setVisible(new Set([...viewableItems.map((v) => String(v.key)), ...hotIds]));
   }).current;
   const viewConfig = useRef({ itemVisiblePercentThreshold: 35 }).current;
+  const listRef = useRef<FlatList<Post>>(null);
+  const refreshAll = () => Promise.all([q.refetch(), ads ? news.refetch() : null, trending ? hotQ.refetch() : null]);
+  const ptr = usePullToRefresh(listRef, refreshAll);
 
   return (
     <VisibleContext.Provider value={visible}>
+    <View style={{ flex: 1, overflow: "hidden" }}>
+    <PullIndicator pull={ptr.pull} spinning={ptr.refreshing} />
     <FlatList
+      ref={listRef}
       testID={testID}
       data={posts}
       keyExtractor={(p) => p.id}
@@ -78,7 +86,7 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
       contentContainerStyle={{ paddingTop: variant === "thread" ? 0 : spacing.sm, paddingBottom: bottomPad }}
       onEndReached={() => q.hasNextPage && !q.isFetchingNextPage && q.fetchNextPage()}
       onEndReachedThreshold={0.4}
-      refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} colors={[colors.brandPrimary]} />}
+      refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={refreshAll} tintColor={colors.brandPrimary} colors={[colors.brandPrimary]} />}
       ListEmptyComponent={
         q.isLoading ? (
           <View style={{ paddingTop: spacing.sm }}>
@@ -97,6 +105,7 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
       }
       ListFooterComponent={q.isFetchingNextPage ? <ActivityIndicator color={colors.brandPrimary} style={{ margin: spacing.lg }} /> : null}
     />
+    </View>
     </VisibleContext.Provider>
   );
 }
