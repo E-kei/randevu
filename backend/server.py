@@ -1524,9 +1524,11 @@ async def external_news(topic: Literal["news", "esports", "general", "tech", "en
     return await fetch_news(topic)
 
 
-async def fetch_news(topic: str) -> list:
+async def fetch_news(topic: str, fresh: bool = False) -> list:
     cached = _news_cache.get(topic)
-    if cached and time.time() - cached[0] < (900 if cached[1] else 120):
+    # A pull-to-refresh re-reads the outlets, but at most once a minute per topic.
+    max_age = 60 if fresh else (900 if cached and cached[1] else 120)
+    if cached and time.time() - cached[0] < max_age:
         return cached[1]
     items: list = []
     async with httpx.AsyncClient(timeout=12, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 Randevu"}) as c:
@@ -1550,12 +1552,12 @@ async def fetch_news(topic: str) -> list:
 
 
 @api.get("/news-feed")
-async def news_feed(topics: Optional[str] = None, user=Depends(optional_user)):
+async def news_feed(topics: Optional[str] = None, fresh: bool = False, user=Depends(optional_user)):
     """Home-feed headlines: mainly gaming + esports news, with one story from the player's picked topics every third slot."""
     chosen = topics.split(",") if topics is not None else user.get("news_topics", [])
     picked = [t for t in NEWS_TOPICS if t in chosen and t != "gaming"]
     base_topics = ["news", "esports"]
-    lists = await asyncio.gather(*[fetch_news(t) for t in base_topics + picked])
+    lists = await asyncio.gather(*[fetch_news(t, fresh) for t in base_topics + picked])
 
     def mix(names, lsts):
         return [it for row in zip_longest(*[[{**it, "topic": n} for it in l] for n, l in zip(names, lsts)]) for it in row if it]
@@ -1784,12 +1786,10 @@ def _og_version(*parts) -> str:
 _og_cache: dict = {}
 
 
-def _og_cached(key: str, make) -> bytes:
-    if key not in _og_cache:
-        if len(_og_cache) > 300:
-            _og_cache.clear()
-        _og_cache[key] = make()
-    return _og_cache[key]
+def _og_store(key: str, jpg: bytes) -> None:
+    if len(_og_cache) > 300:
+        _og_cache.clear()
+    _og_cache[key] = jpg
 
 
 async def _profile_card(user_id: str):
@@ -1809,11 +1809,15 @@ async def og_user_image(user_id: str):
     if not u:
         raise HTTPException(404, "Player not found")
     key = f"u:{user_id}:{info['ver']}"
-    if key not in _og_cache:
-        avatar, banner = await _object_bytes(u.get("avatar_path")), await _object_bytes(u.get("banner_path"))
-        await run_in_threadpool(_og_cached, key, lambda: og_images.render_profile(
-            u["username"], u.get("bio") or "", u.get("avatar_color") or AVATAR_COLORS[0], avatar, banner, info["badge"], info["followers"], info["posts"]))
-    return Response(_og_cache[key], media_type="image/jpeg", headers={"Cache-Control": "public, max-age=600"})
+    if key in _og_cache:
+        return Response(_og_cache[key], media_type="image/jpeg", headers={"Cache-Control": "public, max-age=600"})
+    avatar, banner = await _object_bytes(u.get("avatar_path")), await _object_bytes(u.get("banner_path"))
+    jpg = await run_in_threadpool(og_images.render_profile, u["username"], u.get("bio") or "", u.get("avatar_color") or AVATAR_COLORS[0],
+                                  avatar, banner, info["badge"], info["followers"], info["posts"])
+    complete = (avatar is not None or not u.get("avatar_path")) and (banner is not None or not u.get("banner_path"))
+    if complete:
+        _og_store(key, jpg)
+    return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=600" if complete else "no-store"})
 
 
 @api.get("/u/{user_id}", response_class=HTMLResponse)
@@ -1847,13 +1851,16 @@ async def og_squad_image(code: str):
     if not d:
         raise HTTPException(404, "Invite not found")
     key = f"s:{code}:{info['ver']}"
-    if key not in _og_cache:
-        lfg = d["lfg"]
-        logo = await _object_bytes(d.get("squad_logo_path"))
-        await run_in_threadpool(_og_cached, key, lambda: og_images.render_squad(
-            d.get("title") or "", d.get("game") or "", info["leader"], lfg.get("platform") or "", lfg.get("rank") or "", bool(lfg.get("mic")),
-            info["slots"], info["joined"], logo))
-    return Response(_og_cache[key], media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300"})
+    if key in _og_cache:
+        return Response(_og_cache[key], media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300"})
+    lfg = d["lfg"]
+    logo = await _object_bytes(d.get("squad_logo_path"))
+    jpg = await run_in_threadpool(og_images.render_squad, d.get("title") or "", d.get("game") or "", info["leader"], lfg.get("platform") or "",
+                                  lfg.get("rank") or "", bool(lfg.get("mic")), info["slots"], info["joined"], logo)
+    complete = logo is not None or not d.get("squad_logo_path")
+    if complete:
+        _og_store(key, jpg)
+    return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300" if complete else "no-store"})
 
 
 @api.get("/i/{code}", response_class=HTMLResponse)

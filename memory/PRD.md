@@ -15,6 +15,12 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 16
+- Profile share links /api/u/{id} + generated 1200x630 card /api/og/user/{id}.jpg (banner, avatar, badge, stats); share button on profiles
+- Squad invite links /api/i/{code} + card /api/og/squad/{code}.jpg (game, slot dots, open slots, JOIN button); guests can view invites, sign in to join
+- og_images.py (PIL, fonts in backend/fonts); share_page() helper shared with post permalinks
+- Web pull-to-refresh on Home feeds (touch pull + desktop wheel overscroll; usePullToRefresh + PullIndicator); refresh re-reads news (fresh=1, ≤1/min) and shows a toast on failure
+
 ## Dec 2026 — iteration 15
 - Global OG/Twitter meta in public/index.html (+html.tsx mirror): title Randevu, brand description, og:image https://www.randevu.host/og-image.jpg (1200x630, public/og-image.jpg), summary_large_image
 - Post permalinks /api/p/{id} keep dynamic per-post OG; fallback image now the branded og-image.jpg

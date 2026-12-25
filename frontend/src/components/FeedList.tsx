@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, FlatList, RefreshControl, Text, View, ViewToken } from "react-native";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/src/toast";
 import { useAuth } from "@/src/auth";
 import { usePullToRefresh } from "@/src/usePullToRefresh";
 import { PullIndicator } from "@/src/components/PullIndicator";
@@ -32,6 +33,7 @@ type Props = {
 export function FeedList({ params, header, empty, variant = "feed", bottomPad, testID, ads = false, trending = false }: Props) {
   // Home feed also mixes in headlines from the player's chosen news topics (general news when none are picked).
   const { user } = useAuth();
+  const qc = useQueryClient();
   const topics = (user?.news_topics ?? []).join(",");
   const news = useQuery({ queryKey: ["news-feed", topics], queryFn: () => api<NewsItem[]>(`/news-feed?topics=${encodeURIComponent(topics)}`), enabled: ads, staleTime: 10 * 60000 });
   const hotQ = useQuery({ queryKey: ["posts", { sort: "top", hot: "1" }], queryFn: () => api<Post[]>("/posts?sort=top&limit=12"), enabled: trending, staleTime: 5 * 60000 });
@@ -60,7 +62,13 @@ export function FeedList({ params, header, empty, variant = "feed", bottomPad, t
   }).current;
   const viewConfig = useRef({ itemVisiblePercentThreshold: 35 }).current;
   const listRef = useRef<FlatList<Post>>(null);
-  const refreshAll = () => Promise.all([q.refetch(), ads ? news.refetch() : null, trending ? hotQ.refetch() : null]);
+  const toast = useToast();
+  const refreshAll = async () => {
+    const fresh = ads ? api<NewsItem[]>(`/news-feed?topics=${encodeURIComponent(topics)}&fresh=1`).then((d) => qc.setQueryData(["news-feed", topics], d)) : null;
+    const [p] = await Promise.allSettled([q.refetch(), fresh, trending ? hotQ.refetch() : null]);
+    // The list keeps showing what it had; say so when the refresh itself failed.
+    if (p.status === "rejected" || (p.status === "fulfilled" && p.value.isError && posts.length > 0)) toast("Couldn't refresh. Check your connection and try again.", { type: "error" });
+  };
   const ptr = usePullToRefresh(listRef, refreshAll);
 
   return (
