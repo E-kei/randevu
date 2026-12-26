@@ -15,6 +15,13 @@
 - Full port: feed, forum, clips, arena news, LFG squads + chat, help hub, search, profiles, follows, likes, comments, uploads, reports/moderation, invites.
 - Fixes: edit profile no longer wipes data on reload; admin email always promoted.
 
+## Dec 2026 — iteration 18
+- Mobile slide-in menu (MobileDrawer.tsx): swipe from left screen edge or tap ☰ RANDEVU title on Home; reuses Sidebar (all nav items incl. Creator Hub, sign in/out); closes on navigate/backdrop/swipe left
+
+## Dec 2026 — iteration 17
+- Creator Hub (creator_hub.py): creator profiles (layout/accent/headline/about/links/projects/featured/contributions), per-creator shop (/shop/{id}, /listing/{id}), dashboard /creator-hub (listings, profile, sales), listing editor; digital/service/merch; Stripe (85/15) or external link per listing; access = "creator" badge
+- Open test findings (iteration_14): checkout double-charge/stock reservation, buyers losing downloads when listing removed/hidden, no purchases page, refunds not reflected, listing earnings not in creator_earnings payout flow, mobile-native checkout/download, deleted-account cleanup
+
 ## Dec 2026 — iteration 16
 - Profile share links /api/u/{id} + generated 1200x630 card /api/og/user/{id}.jpg (banner, avatar, badge, stats); share button on profiles
 - Squad invite links /api/i/{code} + card /api/og/squad/{code}.jpg (game, slot dots, open slots, JOIN button); guests can view invites, sign in to join

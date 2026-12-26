@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import Animated, { ZoomIn } from "react-native-reanimated";
@@ -13,6 +13,7 @@ import { GAMES } from "@/src/games";
 import { usesNativeTabs } from "@/src/navigation";
 import { useLayout } from "@/src/responsive";
 import { Logo } from "@/src/components/WebShell";
+import { openMenu } from "@/src/components/MobileDrawer";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { sz } from "@/src/scale";
 import { FeedList } from "@/src/components/FeedList";
@@ -72,7 +73,14 @@ export default function Home() {
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <View style={styles.topRow}>
-          {desktop ? <Text style={styles.deskTitle} testID="home-logo">Home</Text> : <Logo size={28} />}
+          {desktop ? (
+            <Text style={styles.deskTitle} testID="home-logo">Home</Text>
+          ) : (
+            <Pressable testID="home-menu-button" accessibilityRole="button" accessibilityLabel="Open menu" onPress={openMenu} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Ionicons name="menu" size={24} color={colors.onSurface} />
+              <Logo size={28} />
+            </Pressable>
+          )}
           <View style={styles.topActions}>
             <PressableScale testID="home-search-button" accessibilityLabel="Search" onPress={() => router.push("/search")} style={styles.bell}>
               <Ionicons name="search" size={21} color={colors.onSurface} />

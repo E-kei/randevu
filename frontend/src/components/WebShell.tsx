@@ -12,6 +12,7 @@ import { useScale } from "@/src/scale";
 import { fonts, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 import { Avatar, Button } from "@/src/components/ui";
 import { BadgeIcon } from "@/src/components/Badge";
+import { MobileDrawer } from "@/src/components/MobileDrawer";
 
 export function Logo({ size: base = 28 }: { size?: number }) {
   const { colors } = useTheme();
@@ -25,12 +26,14 @@ export function Logo({ size: base = 28 }: { size?: number }) {
 
 type NavItem = { key: string; label: string; icon: string; href: string; match: (p: string) => boolean; authOnly?: boolean; badge?: number };
 
-function Sidebar() {
+function Sidebar({ onNavigate, drawer = false }: { onNavigate?: () => void; drawer?: boolean }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const router = useRouter();
   const pathname = usePathname();
-  const { user, logout } = useAuth();
+  const { user, logout: signOut } = useAuth();
+  const nav = useRouter();
+  const router = { push: (href: any) => (onNavigate?.(), nav.push(href)) };
+  const logout = () => (onNavigate?.(), signOut());
   const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("/activity/unread"), refetchInterval: 15000, enabled: !!user });
   const dmUnread = useQuery({ queryKey: ["dm-unread"], queryFn: () => api<{ count: number }>("/dms/unread"), refetchInterval: 15000, enabled: !!user });
 
@@ -56,7 +59,7 @@ function Sidebar() {
   ];
 
   return (
-    <View style={styles.sidebar} testID="web-sidebar">
+    <View style={[styles.sidebar, drawer && styles.drawerSidebar]} testID={drawer ? "mobile-menu" : "web-sidebar"}>
       <Pressable onPress={() => router.push("/")} style={styles.logoWrap} testID="sidebar-logo">
         <Logo size={32} />
       </Pressable>
@@ -68,7 +71,7 @@ function Sidebar() {
             return (
               <Pressable
                 key={i.key}
-                testID={`sidebar-${i.key}`}
+                testID={`${drawer ? "menu" : "sidebar"}-${i.key}`}
                 onPress={() => router.push(i.href as any)}
                 style={({ hovered }: any) => [styles.navItem, active && styles.navActive, hovered && !active && styles.navHover]}
               >
@@ -198,7 +201,15 @@ export function WebShell({ children }: { children: React.ReactNode }) {
   const styles = useStyles();
   const { desktop, wide } = useLayout();
   const pathname = usePathname();
-  if (!desktop || BARE_PATHS.includes(pathname)) return <>{children}</>;
+  if (BARE_PATHS.includes(pathname)) return <>{children}</>;
+  if (!desktop) {
+    return (
+      <View style={{ flex: 1 }}>
+        {children}
+        <MobileDrawer>{(close) => <Sidebar drawer onNavigate={close} />}</MobileDrawer>
+      </View>
+    );
+  }
   return (
     <View style={styles.shell}>
       <View style={styles.inner}>
@@ -216,6 +227,7 @@ const useStyles = makeStyles((c) => ({
   shell: { flex: 1, backgroundColor: c.surface, alignItems: "center" },
   inner: { flex: 1, width: "100%", maxWidth: 1320, flexDirection: "row" },
   sidebar: { width: 260, paddingHorizontal: spacing.lg, paddingVertical: spacing.xl, borderRightWidth: 1, borderRightColor: c.divider, gap: spacing.lg },
+  drawerSidebar: { width: "100%", flex: 1, borderRightWidth: 0, paddingTop: spacing.xl },
   logoWrap: { paddingHorizontal: spacing.md, paddingBottom: spacing.sm, alignSelf: "flex-start" },
   navItem: { flexDirection: "row", alignItems: "center", gap: spacing.md, height: 48, paddingHorizontal: spacing.md, borderRadius: radius.lg },
   navHover: { backgroundColor: c.surfaceSecondary },
