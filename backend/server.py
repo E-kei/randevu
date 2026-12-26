@@ -2023,12 +2023,13 @@ BADGE_CATALOG = [
      "prices": [{"lookup_key": f"badge_{b['id']}", "amount": b["price"], "currency": "usd"}]}
     for b in STORE_BADGES
 ]
-emotes_router, emote_resolve, emote_attach, _fulfil_emote_pack = emotes.make_router(
+emotes_router, emote_resolve, emote_attach, _fulfil_emote_pack, emote_pay_pending = emotes.make_router(
     db, current_user, author_card, CARD_FIELDS, put_object, get_object, notify, require_admin, APP_NAME)
 
 
 creator_hub_router, _fulfil_listing, creator_public_image, creator_hub_indexes = creator_hub.make_router(
-    db, current_user, optional_user, author_card, CARD_FIELDS, put_object, get_object, notify, serialize_posts, APP_NAME)
+    db, current_user, optional_user, author_card, CARD_FIELDS, put_object, get_object, notify, serialize_posts, APP_NAME,
+    lambda creator: emote_pay_pending(creator))
 
 
 async def _fulfil(tx: dict) -> None:

@@ -74,9 +74,9 @@ export default function PaymentSuccess() {
           <>
             <Ionicons name={(b?.icon ?? "checkmark-circle") as any} size={64} color={b?.color ?? colors.brandPrimary} />
             <Text style={styles.title} testID="payment-success-title">{packId ? "Emote pack unlocked!" : listingId ? "Order confirmed!" : b ? `${b.label} unlocked!` : "Payment complete"}</Text>
-            <Text style={styles.text}>{packId ? "It's yours forever. Tap the smiley in any post, comment or chat to use it." : listingId ? "Thanks for supporting a Randevu creator. Your download, booking details or shipping info are on the listing page." : "Your monthly subscription is active and you're ad-free. Pick it in Edit profile to show it beside your name."}</Text>
+            <Text style={styles.text}>{packId ? "It's yours forever. Tap the smiley in any post, comment or chat to use it." : listingId ? "Thanks for supporting a Randevu creator. Your download, booking details and shipping info are in My Purchases." : "Your monthly subscription is active and you're ad-free. Pick it in Edit profile to show it beside your name."}</Text>
             {listingId ? (
-              <Button testID="payment-open-listing" label="Go to my purchase" onPress={() => router.replace(`/listing/${listingId}` as any)} />
+              <Button testID="payment-open-listing" label="Go to my purchases" onPress={() => router.replace("/purchases" as any)} />
             ) : packId ? (
               <Button testID="payment-open-pack" label="See my emotes" onPress={() => router.replace(`/emotes/pack/${packId}` as any)} />
             ) : (

@@ -51,6 +51,7 @@ function Sidebar({ onNavigate, drawer = false }: { onNavigate?: () => void; draw
     ...(user?.role === "admin" ? [{ key: "admin-badges", label: "Manage Badges", icon: "ribbon", href: "/admin-badges", match: (p: string) => p === "/admin-badges" }] : []),
     ...(user?.role === "admin" ? [{ key: "creator-apps", label: "Creator Apps", icon: "shield-checkmark", href: "/admin-creators", match: (p: string) => p === "/admin-creators" }] : []),
     { key: "store", label: "Badge Store", icon: "diamond", href: "/store", match: (p) => p === "/store" },
+    { key: "purchases", label: "My Purchases", icon: "bag-handle", href: "/purchases", match: (p) => p === "/purchases", authOnly: true },
     { key: "activity", label: "Activity", icon: "notifications", href: "/activity", match: (p) => p === "/activity", authOnly: true, badge: unread.data?.count },
     { key: "messages", label: "Messages", icon: "mail", href: "/messages", match: (p) => p === "/messages" || p.startsWith("/dm/"), authOnly: true, badge: dmUnread.data?.count },
     { key: "squads", label: "My Squads", icon: "chatbox-ellipses", href: "/squads", match: (p) => p === "/squads" || p.startsWith("/squad/"), authOnly: true },

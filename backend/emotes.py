@@ -9,7 +9,7 @@ import zipfile
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Literal, List, Optional
 from urllib.parse import urlparse
 
 import stripe
@@ -121,6 +121,12 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
     async def require_creator(user: dict) -> dict:
         if user.get("creator_status") != "approved" and user.get("role") != "admin":
             raise HTTPException(403, "Only approved creators can do this")
+        return user
+
+    async def require_payout_user(user: dict) -> dict:
+        # Emote creators and Creator Hub sellers (Content Creator badge) share the same payout account.
+        if user.get("creator_status") != "approved" and user.get("role") != "admin" and "creator" not in (user.get("badges") or []):
+            raise HTTPException(403, "Only creators can set up payouts")
         return user
 
     async def own_pack(pack_id: str, user: dict) -> dict:
@@ -333,7 +339,7 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
         if e.get("payment_intent"):
             charge = stripe.PaymentIntent.retrieve(e["payment_intent"]).latest_charge
         kw = {"amount": e["creator_cents"], "currency": e["currency"], "destination": destination,
-              "transfer_group": f"pack_{e['pack_id']}", "metadata": {"earning_id": e["id"]}}
+              "transfer_group": e.get("transfer_group") or f"pack_{e.get('pack_id')}", "metadata": {"earning_id": e["id"]}}
         if charge:
             kw["source_transaction"] = charge
         return stripe.Transfer.create(**kw, idempotency_key=f"earning-{e['id']}")
@@ -351,8 +357,8 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
                 await db.creator_earnings.update_one({"id": e["id"]}, {"$set": {"status": "failed", "error": str(exc)[:200]}})
 
     @router.post("/creator/payouts/onboard")
-    async def onboard(data: PackCheckoutIn, request: Request, user=Depends(current_user)):
-        await require_creator(user)
+    async def onboard(data: PackCheckoutIn, request: Request, back: Literal["/creator", "/creator-hub"] = "/creator", user=Depends(current_user)):
+        await require_payout_user(user)
         host = (request.headers.get("x-forwarded-host") or request.url.hostname or "").split(",")[0].split(":")[0].strip()
         if urlparse(data.origin_url).hostname not in (host, request.url.hostname):
             raise HTTPException(400, "Invalid origin_url")
@@ -369,8 +375,8 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
                 await db.users.update_one({"id": user["id"]}, {"$set": {"stripe_account_id": acct_id}})
             link = await run_in_threadpool(client.v2.core.account_links.create, {
                 "account": acct_id, "use_case": {"type": "account_onboarding", "account_onboarding": {
-                    "configurations": ["recipient"], "return_url": f"{data.origin_url}/creator?payouts=return",
-                    "refresh_url": f"{data.origin_url}/creator?payouts=refresh"}}})
+                    "configurations": ["recipient"], "return_url": f"{data.origin_url}{back}?payouts=return",
+                    "refresh_url": f"{data.origin_url}{back}?payouts=refresh"}}})
         except stripe.StripeError as e:
             logger.error("Connect onboarding failed: %s", e)
             if "signed up for connect" in str(e).lower():
@@ -380,7 +386,7 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
 
     @router.get("/creator/payouts/status")
     async def payout_status(user=Depends(current_user)):
-        await require_creator(user)
+        await require_payout_user(user)
         enabled = False
         if user.get("stripe_account_id"):
             try:
@@ -638,4 +644,4 @@ def make_router(db, current_user, author_card, card_fields, put_object, get_obje
                      else "Your emote creator application wasn't approved this time.")
         return {"creator_status": status}
 
-    return router, resolve, attach, fulfil
+    return router, resolve, attach, fulfil, pay_pending

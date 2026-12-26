@@ -42,7 +42,7 @@ export type Listing = {
 export type Hub = { is_creator: boolean; profile?: HubProfile; listings?: Listing[]; featured_posts?: Post[] };
 export type Order = { id: string; listing_id: string; title: string; kind: ListingKind; amount_cents: number; created_at: string; has_file: boolean; creator: Author; shipping?: any };
 export type Sales = {
-  totals: { orders: number; gross_cents: number; earned_cents: number; pending_cents: number; orders_30d: number; earned_30d_cents: number; views: number };
+  totals: { orders: number; gross_cents: number; earned_cents: number; pending_cents: number; paid_cents: number; orders_30d: number; earned_30d_cents: number; views: number };
   daily: { day: string; earned_cents: number }[];
   orders: (Omit<Order, "has_file" | "creator"> & { creator_cents: number; buyer: Author; shipping: { name?: string; address?: Record<string, string> } | null })[];
 };

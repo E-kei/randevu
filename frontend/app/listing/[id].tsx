@@ -18,7 +18,7 @@ export default function ListingPage() {
   const router = useRouter();
   const toast = useToast();
   const { user } = useAuth();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, checkout } = useLocalSearchParams<{ id: string; checkout?: string }>();
   const [img, setImg] = useState(0);
   const [busy, setBusy] = useState(false);
   const q = useQuery({ queryKey: ["listing", id, user?.id ?? ""], queryFn: () => api<Listing>(`/creator-listings/${id}`) });
@@ -28,14 +28,16 @@ export default function ListingPage() {
   const order = orders.data?.find((o) => o.listing_id === id);
 
   const buy = async () => {
-    if (!l || !requireLogin()) return;
+    if (!l) return;
     if (l.checkout === "external") return Linking.openURL(l.external_url);
+    if (!requireLogin()) return;
     setBusy(true);
     try {
-      const r = await api<{ checkout_url: string }>(`/creator-listings/${l.id}/checkout`, { method: "POST", body: { origin_url: window.location.origin } });
+      const r = await api<{ checkout_url: string }>(`/creator-listings/${l.id}/checkout`, { method: "POST", body: { origin_url: window.location.origin, expected_price_cents: l.price_cents } });
       window.location.href = r.checkout_url;
     } catch (e: any) {
       toast(e.message, { type: "error" });
+      q.refetch();
       setBusy(false);
     }
   };
@@ -80,6 +82,7 @@ export default function ListingPage() {
             ))}
           </View>
         ) : null}
+        {checkout === "cancelled" ? <Text style={styles.meta} testID="listing-checkout-cancelled">Checkout cancelled. You weren't charged.</Text> : null}
         <Text style={styles.title} testID="listing-title">{l.title}</Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, flexWrap: "wrap" }}>
           <Text style={styles.price} testID="listing-price">{money(l.price_cents)}</Text>

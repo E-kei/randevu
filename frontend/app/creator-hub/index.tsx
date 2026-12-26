@@ -181,6 +181,37 @@ function Field({ label, value, onChange, placeholder, max, multiline, testID }: 
   );
 }
 
+function PayoutCard({ pending, paid }: { pending: number; paid: number }) {
+  const styles = useStyles();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const status = useQuery({ queryKey: ["payout-status"], queryFn: () => api<{ connected: boolean; payouts_enabled: boolean }>("/creator/payouts/status") });
+  const setup = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ url: string }>("/creator/payouts/onboard?back=/creator-hub", { method: "POST", body: { origin_url: window.location.origin } });
+      window.location.href = r.url;
+    } catch (e: any) {
+      toast(e.message, { type: "error" });
+      setBusy(false);
+    }
+  };
+  const on = status.data?.payouts_enabled;
+  return (
+    <View style={styles.card} testID="creator-hub-payouts">
+      <Text style={styles.label}>PAYOUTS</Text>
+      <View style={{ flexDirection: "row", gap: spacing.lg, flexWrap: "wrap" }}>
+        <View><Text style={styles.statNum} testID="creator-hub-payout-pending">{usd(pending)}</Text><Text style={styles.muted}>Waiting to be paid</Text></View>
+        <View><Text style={styles.statNum} testID="creator-hub-payout-paid">{usd(paid)}</Text><Text style={styles.muted}>Paid to you</Text></View>
+      </View>
+      <Text style={styles.muted} testID="creator-hub-payout-status">
+        {on ? "Payouts are on. Your 85% is sent to your Stripe account after each sale." : status.data?.connected ? "Finish your Stripe payout setup to get paid." : "Set up payouts with Stripe to receive your 85%. Earnings are saved until then."}
+      </Text>
+      {!on ? <Button testID="creator-hub-payout-setup" small icon="card" label={status.data?.connected ? "Finish payout setup" : "Set up payouts"} loading={busy} onPress={setup} /> : null}
+    </View>
+  );
+}
+
 function SalesTab() {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -202,7 +233,8 @@ function SalesTab() {
           </View>
         ))}
       </View>
-      <Text style={styles.muted}>You keep 85% of each Randevu sale. {usd(d.totals.pending_cents)} is waiting to be paid out once creator payouts are switched on. Sales on your own shop links aren't counted here.</Text>
+      <PayoutCard pending={d.totals.pending_cents} paid={d.totals.paid_cents} />
+      <Text style={styles.muted}>You keep 85% of each Randevu sale. Sales through your own shop links aren't counted here.</Text>
       {d.daily.length ? (
         <View style={styles.chart} testID="creator-hub-chart">
           {d.daily.map((x) => (

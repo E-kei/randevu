@@ -40,6 +40,7 @@ export default function Home() {
   const [sort, setSort] = useState("new");
   const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("/activity/unread"), refetchInterval: 15000, enabled: !!user });
   const dmUnread = useQuery({ queryKey: ["dm-unread"], queryFn: () => api<{ count: number }>("/dms/unread"), refetchInterval: 15000, enabled: !!user });
+  const menuCount = (unread.data?.count ?? 0) + (dmUnread.data?.count ?? 0);
   const hubGames = user?.games.length ? [...user.games, ...GAMES.filter((g) => !user.games.includes(g))] : GAMES;
 
   const quickLinks = (
@@ -77,7 +78,14 @@ export default function Home() {
             <Text style={styles.deskTitle} testID="home-logo">Home</Text>
           ) : (
             <Pressable testID="home-menu-button" accessibilityRole="button" accessibilityLabel="Open menu" onPress={openMenu} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Ionicons name="menu" size={24} color={colors.onSurface} />
+              <View>
+                <Ionicons name="menu" size={24} color={colors.onSurface} />
+                {menuCount > 0 ? (
+                  <View style={styles.menuBadge} testID="home-menu-badge">
+                    <Text style={styles.menuBadgeText}>{menuCount > 9 ? "9+" : menuCount}</Text>
+                  </View>
+                ) : null}
+              </View>
               <Logo size={28} />
             </Pressable>
           )}
@@ -158,6 +166,8 @@ export default function Home() {
 }
 
 const useStyles = makeStyles((c) => ({
+  menuBadge: { position: "absolute", top: -6, right: -8, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: c.surface },
+  menuBadgeText: { fontFamily: fonts.display, fontSize: 11, color: c.onBrandPrimary, lineHeight: 13 },
   root: { flex: 1, backgroundColor: c.surface },
   header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.md, backgroundColor: c.surface, borderBottomWidth: 1, borderBottomColor: c.divider },
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
